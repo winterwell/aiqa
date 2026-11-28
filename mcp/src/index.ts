@@ -49,6 +49,19 @@ function setupToolHandlers(server: Server, apiKey: string) {
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: [
     {
+      name: 'list_organisations',
+      description: 'List the organisations you belong to, with their IDs and names. Use this to find the organisation ID (UUID) that the other tools need.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: {
+            type: 'string',
+            description: 'Optional search query (Gmail-style) to filter organisations',
+          },
+        },
+      },
+    },
+    {
       name: 'create_dataset',
       description: 'Create a new dataset. Datasets are collections of examples used for evaluation.',
       inputSchema: {
@@ -87,7 +100,7 @@ function setupToolHandlers(server: Server, apiKey: string) {
           },
           organisation: {
             type: 'string',
-            description: 'Organisation ID (UUID) - required',
+            description: 'Organisation ID (UUID) - required. Use list_organisations to find it.',
           },
           name: {
             type: 'string',
@@ -132,7 +145,7 @@ function setupToolHandlers(server: Server, apiKey: string) {
           },
           organisation: {
             type: 'string',
-            description: 'Organisation ID (UUID) - required',
+            description: 'Organisation ID (UUID) - required. Use list_organisations to find it.',
           },
           name: {
             type: 'string',
@@ -252,7 +265,7 @@ function setupToolHandlers(server: Server, apiKey: string) {
         properties: {
           organisation: {
             type: 'string',
-            description: 'Organisation ID (UUID) - required',
+            description: 'Organisation ID (UUID) - required. Use list_organisations to find it.',
           },
           query: {
             type: 'string',
@@ -293,7 +306,7 @@ function setupToolHandlers(server: Server, apiKey: string) {
         properties: {
           organisation: {
             type: 'string',
-            description: 'Organisation ID (UUID) - required',
+            description: 'Organisation ID (UUID) - required. Use list_organisations to find it.',
           },
           query: {
             type: 'string',
@@ -317,6 +330,18 @@ function setupToolHandlers(server: Server, apiKey: string) {
 
   try {
     switch (name) {
+      case 'list_organisations': {
+        const orgs = await client.listOrganisations(args.query as string | undefined);
+        return {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify(orgs, null, 2),
+            },
+          ],
+        };
+      }
+
       case 'create_dataset': {
         const dataset = await client.createDataset({
           organisation: args.organisation as string,

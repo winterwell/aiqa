@@ -80,8 +80,37 @@ async function testValidateCredential() {
   console.log('\u2713 validateCredential tests passed');
 }
 
+/**
+ * listOrganisations should call GET /organisation (passing q through) and
+ * trim each record to id + name, so member ids and invite emails stay out.
+ */
+async function testListOrganisations() {
+  console.log('Testing listOrganisations...');
+
+  const realFetch = globalThis.fetch;
+  let calledUrl = '';
+  globalThis.fetch = (async (url: string) => {
+    calledUrl = url;
+    return new Response(
+      JSON.stringify([{ id: 'org-1', name: 'Acme', members: ['u1'], pending: ['a@b.com'] }]),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  try {
+    const orgs = await new AiqaApiClient('http://x', 'k').listOrganisations('name:Acme');
+    assert(calledUrl === 'http://x/organisation?q=name%3AAcme', `unexpected URL ${calledUrl}`);
+    assert(JSON.stringify(orgs) === JSON.stringify([{ id: 'org-1', name: 'Acme' }]), 'should return id + name only');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+
+  console.log('✓ listOrganisations tests passed');
+}
+
 testClient()
   .then(testValidateCredential)
+  .then(testListOrganisations)
   .catch(error => {
     console.error(error);
     process.exit(1);

@@ -73,6 +73,19 @@ export class AiqaApiClient {
     }
   }
 
+  /**
+   * Organisations the caller is a member of, as id + name only. The full
+   * records carry member ids and pending invite emails, which an MCP client
+   * doesn't need for picking an organisation.
+   */
+  async listOrganisations(query?: string): Promise<{ id: string; name: string }[]> {
+    const params = new URLSearchParams();
+    if (query) params.append('q', query);
+    const queryString = params.toString();
+    const orgs = await this.request<any[]>('GET', `/organisation${queryString ? `?${queryString}` : ''}`);
+    return (Array.isArray(orgs) ? orgs : []).map((org) => ({ id: org.id, name: org.name }));
+  }
+
   // Dataset operations
   async createDataset(dataset: {
     organisation: string;

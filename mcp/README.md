@@ -67,6 +67,7 @@ The server runs as an HTTP service on port 4319 (configurable via MCP_PORT).
 
 ### Query Tools
 
+- `list_organisations` - List your organisations (id and name), to find the organisation ID other tools need
 - `query_datasets` - Query datasets (supports organisation filter, search query, pagination)
 - `query_examples` - Query examples (recommended: filter by dataset to reduce token usage)
 - `query_experiments` - Query experiments (supports dataset/organisation filters)
