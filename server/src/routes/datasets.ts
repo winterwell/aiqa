@@ -10,7 +10,7 @@ import {
 } from '../db/db_sql.js';
 import { aggregateExampleCountsByDatasetForOrganisation } from '../db/db_es.js';
 import { authenticate, AuthenticatedRequest } from '../server_auth.js';
-import { checkAccessDeveloper, getOrganisationId, parseSearchQuery, send400, send404, validateUuid } from './route_helpers.js';
+import { checkAccessDeveloper, checkMemberOf, getOrganisationId, parseSearchQuery, send400, send404, validateUuid, withoutOwnershipFields } from './route_helpers.js';
 
 type DatasetStatsEntry = { examples: number; experiments: number };
 
@@ -34,12 +34,13 @@ async function buildDatasetStatsMap(organisationId: string): Promise<Record<stri
  * Register dataset endpoints with Fastify
  */
 export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<void> {
-  // Security: Authenticated users only. Organisation membership verified by authenticate middleware when organisation query param provided.
+  // Security: Organisation membership verified by authenticate middleware for the ?organisation= param,
+  // which is then used as the dataset's organisation (a body value is ignored).
   fastify.post('/dataset', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
     const organisationId = getOrganisationId(request, reply);
     if (!organisationId) return;
-    const dataset = await createDataset(request.body as any);
+    const dataset = await createDataset({ ...(request.body as any), organisation: organisationId });
     return dataset;
   });
 
@@ -52,7 +53,7 @@ export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<v
     return buildDatasetStatsMap(organisationId);
   });
 
-  // Security: Authenticated users only. No organisation check - any authenticated user can view any dataset by ID.
+  // Security: Members of the dataset's organisation only (checkMemberOf).
   fastify.get('/dataset/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
     const { id } = request.params as { id: string };
@@ -65,6 +66,7 @@ export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<v
       send404(reply, 'Dataset');
       return;
     }
+    if (!(await checkMemberOf(request, reply, dataset.organisation))) return;
     return dataset;
   });
 
@@ -78,7 +80,7 @@ export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<v
     return datasets;
   });
 
-  // Security: Authenticated users only. No organisation check - any authenticated user can update any dataset by ID.
+  // Security: Members of the dataset's organisation only (checkMemberOf). Cannot move it to another organisation.
   fastify.put('/dataset/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
     const { id } = request.params as { id: string };
@@ -86,7 +88,13 @@ export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<v
       send400(reply, 'Invalid UUID format');
       return;
     }
-    const dataset = await updateDataset(id, request.body as any);
+    const existing = await getDataset(id);
+    if (!existing) {
+      send404(reply, 'Dataset');
+      return;
+    }
+    if (!(await checkMemberOf(request, reply, existing.organisation))) return;
+    const dataset = await updateDataset(id, withoutOwnershipFields(request.body as any));
     if (!dataset) {
       send404(reply, 'Dataset');
       return;
@@ -94,7 +102,7 @@ export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<v
     return dataset;
   });
 
-  // Security: Authenticated users only. No organisation check - any authenticated user can delete any dataset by ID.
+  // Security: Members of the dataset's organisation only (checkMemberOf).
   fastify.delete('/dataset/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
     const { id } = request.params as { id: string };
@@ -102,6 +110,12 @@ export async function registerDatasetRoutes(fastify: FastifyInstance): Promise<v
       send400(reply, 'Invalid UUID format');
       return;
     }
+    const existing = await getDataset(id);
+    if (!existing) {
+      send404(reply, 'Dataset');
+      return;
+    }
+    if (!(await checkMemberOf(request, reply, existing.organisation))) return;
     const deleted = await deleteDataset(id);
     if (!deleted) {
       send404(reply, 'Dataset');

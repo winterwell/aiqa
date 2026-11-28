@@ -18,6 +18,60 @@ export function checkAccessDeveloperOrAdmin(request: AuthenticatedRequest, reply
 }
 
 /**
+ * Membership check for routes that get the organisation from somewhere other
+ * than the ?organisation= query param (the path, the body, or a stored record),
+ * which the authenticate middleware does not check.
+ * API keys: only the key's own organisation. JWT users: members, or super admins.
+ * Returns false and sends 403 if not allowed.
+ */
+export async function checkMemberOf(
+	request: AuthenticatedRequest,
+	reply: FastifyReply,
+	organisationId: string | null | undefined
+): Promise<boolean> {
+	if (organisationId) {
+		if (request.authenticatedWith === 'api_key') {
+			if (request.organisation === organisationId) return true;
+		} else if (request.userId) {
+			const org = await getOrganisation(organisationId);
+			if (org?.members?.includes(request.userId)) return true;
+			if (await isSuperAdmin(request.userId)) return true;
+		}
+	}
+	reply.code(403).send({ error: 'Not a member of this organisation' });
+	return false;
+}
+
+const ROLE_RANK = { trace: 0, developer: 1, admin: 2 } as const;
+export type Role = keyof typeof ROLE_RANK;
+
+/**
+ * May the caller give out this role (e.g. on an API key)? Only up to their own
+ * role, so a developer cannot mint an admin key. Returns false and sends 400/403 if not.
+ */
+export function checkCanGrantRole(request: AuthenticatedRequest, reply: FastifyReply, role: unknown): boolean {
+	if (typeof role !== 'string' || !(role in ROLE_RANK)) {
+		reply.code(400).send({ error: `role must be one of: ${Object.keys(ROLE_RANK).join(', ')}` });
+		return false;
+	}
+	const callerRank = request.role ? ROLE_RANK[request.role] : -1;
+	if (ROLE_RANK[role as Role] > callerRank) {
+		reply.code(403).send({ error: `Cannot grant role '${role}' above your own role '${request.role}'` });
+		return false;
+	}
+	return true;
+}
+
+/**
+ * Copy of an update body without fields that must not change via PUT:
+ * the id, and the owning organisation (which would move the record to another org).
+ */
+export function withoutOwnershipFields<T extends Record<string, any>>(body: T): Omit<T, 'id' | 'organisation'> {
+	const { id, organisation, ...rest } = body || ({} as T);
+	return rest;
+}
+
+/**
  * Check if user has access to organisation (super admin or member).
  * Returns { isSuper, isMember, org } if access granted, null if denied (and reply sent).
  */

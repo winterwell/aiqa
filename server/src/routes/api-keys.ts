@@ -7,16 +7,19 @@ import {
   deleteApiKey,
 } from '../db/db_sql.js';
 import { authenticate, AuthenticatedRequest, checkAccess } from '../server_auth.js';
-import { checkAccessDeveloper, getOrganisationId, parseSearchQuery, send404 } from './route_helpers.js';
+import { checkAccessDeveloper, checkCanGrantRole, checkMemberOf, getOrganisationId, parseSearchQuery, Role, send404 } from './route_helpers.js';
 
 /**
  * Register API key endpoints with Fastify
  */
 export async function registerApiKeyRoutes(fastify: FastifyInstance): Promise<void> {
-  // Security: Authenticated users only. Organisation membership verified by authenticate middleware when organisation query param provided. Only accepts hash (not plaintext).
+  // Security: Members of body.organisation only (checkMemberOf), and the key's role cannot exceed the caller's. Only accepts hash (not plaintext).
   fastify.post('/api-key', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
-    const body = request.body as any;
+    const body = (request.body || {}) as any;
+    if (!(await checkMemberOf(request, reply, body.organisation))) return;
+    const role = body.role || 'developer';
+    if (!checkCanGrantRole(request, reply, role)) return;
     const hash = body.hash ?? body.key_hash;
     const keyEnd = body.keyEnd ?? body.key_end;
 
@@ -36,13 +39,13 @@ export async function registerApiKeyRoutes(fastify: FastifyInstance): Promise<vo
       name: body.name,
       hash,
       keyEnd,
-      role: body.role || 'developer',
+      role,
     });
-    
+
     return apiKey;
   });
 
-  // Security: Authenticated users only. No organisation check - any authenticated user can view any API key by ID.
+  // Security: Members of the key's organisation only (checkMemberOf).
   fastify.get('/api-key/:id', {preHandler: authenticate}, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
     const { id } = request.params as { id: string };
@@ -51,6 +54,7 @@ export async function registerApiKeyRoutes(fastify: FastifyInstance): Promise<vo
       send404(reply, 'API key');
       return;
     }
+    if (!(await checkMemberOf(request, reply, apiKey.organisation))) return;
     return apiKey;
   });
 
@@ -67,11 +71,25 @@ export async function registerApiKeyRoutes(fastify: FastifyInstance): Promise<vo
     return apiKeys;
   });
 
-  // Security: Authenticated users only. No organisation check - any authenticated user can update any API key by ID.
+  // Security: Members of the key's organisation only (checkMemberOf). Only name and role can change,
+  // and role cannot exceed the caller's - so a key cannot be moved to another organisation or re-keyed.
   fastify.put('/api-key/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccessDeveloper(request, reply)) return;
     const { id } = request.params as { id: string };
-    const apiKey = await updateApiKey(id, request.body as any);
+    const existing = await getApiKey(id);
+    if (!existing) {
+      send404(reply, 'API key');
+      return;
+    }
+    if (!(await checkMemberOf(request, reply, existing.organisation))) return;
+    const body = (request.body || {}) as any;
+    const updates: { name?: string; role?: Role } = {};
+    if (body.name !== undefined) updates.name = body.name;
+    if (body.role !== undefined) {
+      if (!checkCanGrantRole(request, reply, body.role)) return;
+      updates.role = body.role;
+    }
+    const apiKey = await updateApiKey(id, updates);
     if (!apiKey) {
       send404(reply, 'API key');
       return;
@@ -79,19 +97,18 @@ export async function registerApiKeyRoutes(fastify: FastifyInstance): Promise<vo
     return apiKey;
   });
 
-  // Security: Authenticated users only. User must be a member of the organisation that owns the API key.
+  // Security: Members of the key's organisation only (checkMemberOf).
   fastify.delete('/api-key/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
+    if (!checkAccess(request, reply, ['developer', 'admin'])) return;
     const { id } = request.params as { id: string };
-    
+
     // Get the API key to find its organisation
     const apiKey = await getApiKey(id);
     if (!apiKey) {
       send404(reply, 'API key');
       return;
     }
-    
-    // Check access and organisation membership
-    if (!checkAccess(request, reply, ['developer', 'admin'], apiKey.organisation)) return;
+    if (!(await checkMemberOf(request, reply, apiKey.organisation))) return;
     
     const deleted = await deleteApiKey(id);
     if (!deleted) {

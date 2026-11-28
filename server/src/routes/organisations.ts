@@ -25,7 +25,7 @@ import {
 } from '../services/stripe.js';
 import { getUser } from '../db/db_sql.js';
 import Stripe from 'stripe';
-import { checkOrganisationAccess, getPlanPrice } from './route_helpers.js';
+import { checkMemberOf, checkOrganisationAccess, getPlanPrice } from './route_helpers.js';
 
 /**
  * Check if the user is a member of the organisation and has admin role.
@@ -89,6 +89,16 @@ async function checkOrganisationAdminAccess(
   return false;
 }
 
+/** Super admins, or organisation admins (see checkOrganisationAdminAccess). */
+async function checkOrganisationAdminOrSuper(
+  request: AuthenticatedRequest,
+  reply: FastifyReply,
+  organisationId: string
+): Promise<boolean> {
+  if (request.userId && await isSuperAdmin(request.userId)) return true;
+  return checkOrganisationAdminAccess(request, reply, organisationId);
+}
+
 /**
  * Register organisation endpoints with Fastify
  */
@@ -101,10 +111,11 @@ export async function registerOrganisationRoutes(fastify: FastifyInstance): Prom
     return org;
   });
 
-  // Security: Authenticated users only. No membership check - any authenticated user can view any organisation by ID.
+  // Security: Organisation members (or super admins) only, via checkMemberOf.
   fastify.get('/organisation/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccess(request, reply, ['developer', 'admin'])) return;
     const { id } = request.params as { id: string };
+    if (!(await checkMemberOf(request, reply, id))) return;
     let org = await getOrganisation(id);
     if (!org) {
       reply.code(404).send({ error: 'Organisation not found' });
@@ -129,11 +140,13 @@ export async function registerOrganisationRoutes(fastify: FastifyInstance): Prom
     return orgs;
   });
 
-  // Security: Authenticated users only. No membership check - any authenticated user can update any organisation by ID.
+  // Security: Organisation admins (or super admins) only - the body can change members and their roles.
   fastify.put('/organisation/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccess(request, reply, ['developer', 'admin'])) return;
     const { id } = request.params as { id: string };
-    const org = await updateOrganisation(id, request.body as any);
+    if (!(await checkOrganisationAdminOrSuper(request, reply, id))) return;
+    const { id: _ignoredId, ...updates } = (request.body || {}) as any;
+    const org = await updateOrganisation(id, updates);
     if (!org) {
       reply.code(404).send({ error: 'Organisation not found' });
       return;
@@ -141,10 +154,11 @@ export async function registerOrganisationRoutes(fastify: FastifyInstance): Prom
     return org;
   });
 
-  // Security: Authenticated users only. No membership check - any authenticated user can delete any organisation by ID.
+  // Security: Admin role, and organisation admin (or super admin).
   fastify.delete('/organisation/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccess(request, reply, ['admin'])) return;
     const { id } = request.params as { id: string };
+    if (!(await checkOrganisationAdminOrSuper(request, reply, id))) return;
     const deleted = await deleteOrganisation(id);
     if (!deleted) {
       reply.code(404).send({ error: 'Organisation not found' });
@@ -209,10 +223,11 @@ export async function registerOrganisationRoutes(fastify: FastifyInstance): Prom
     return { success: true };
   });
 
-  // Security: Authenticated users only. No membership check - any authenticated user can view members of any organisation.
+  // Security: Organisation members (or super admins) only, via checkMemberOf.
   fastify.get('/organisation/:organisationId/member', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccess(request, reply, ['developer', 'admin'])) return;
     const { organisationId } = request.params as { organisationId: string };
+    if (!(await checkMemberOf(request, reply, organisationId))) return;
     const members = await getOrganisationMembers(organisationId);
     return members;
   });

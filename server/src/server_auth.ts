@@ -202,7 +202,7 @@ function hashApiKey(key: string): string {
  */
 async function authenticateWithApiKey(
 	request: AuthenticatedRequest,
-	_reply: FastifyReply | undefined,
+	reply: FastifyReply | undefined,
 	apiKeyPlaintext: string
 ): Promise<boolean> {
 	// Hash the incoming API key
@@ -213,6 +213,20 @@ async function authenticateWithApiKey(
 
 	if (!apiKey) {
 		console.error('API key not found for hash:', hash.substring(0, 16) + '...');
+		return false;
+	}
+
+	// An API key only ever acts for its own organisation. Many routes read the
+	// ?organisation= param directly, so a different one must be refused here,
+	// or a key could read another organisation's data.
+	const requestedOrg = (request.query as any)?.organisation;
+	if (requestedOrg && requestedOrg !== apiKey.organisation) {
+		const msg = 'API key does not belong to the requested organisation';
+		if (reply) {
+			reply.code(403).send({ error: msg });
+		} else {
+			throw new Error(`GRPC call rejected: ${msg}`);
+		}
 		return false;
 	}
 

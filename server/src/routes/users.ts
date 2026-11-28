@@ -1,6 +1,7 @@
-import { FastifyInstance } from 'fastify';
+import { FastifyInstance, FastifyReply } from 'fastify';
 import {
   createUser,
+  getOrganisationsForUser,
   getUser,
   listUsers,
   updateUser,
@@ -18,6 +19,22 @@ async function withSuperAdminFlag(user: User): Promise<User> {
     user.isSuperAdmin = true;
   }
   return user;
+}
+
+/** Returns false and sends 403 unless the caller is a super admin. */
+async function checkSuperAdmin(request: AuthenticatedRequest, reply: FastifyReply): Promise<boolean> {
+  if (request.userId && await isSuperAdmin(request.userId)) return true;
+  reply.code(403).send({ error: 'Super admin only' });
+  return false;
+}
+
+/** A user can see themselves, anyone they share an organisation with, or anyone if super admin. */
+async function canViewUser(callerId: string | undefined, targetId: string): Promise<boolean> {
+  if (!callerId) return false;
+  if (callerId === targetId) return true;
+  const orgs = await getOrganisationsForUser(callerId);
+  if (orgs.some(org => org.members?.includes(targetId))) return true;
+  return isSuperAdmin(callerId);
 }
 
 /**
@@ -147,7 +164,7 @@ export async function registerUserRoutes(fastify: FastifyInstance): Promise<void
     return withSuperAdminFlag(user);
   });
 
-  // Security: No authentication required. Any user can view any user by ID (or use "jwt" to get own user via JWT token).
+  // Security: "jwt" returns your own user via JWT token. Any other ID needs authentication, and canViewUser.
   fastify.get('/user/:id', async (request, reply) => {
       let jwtToken = await authenticateWithJwtFromHeader(request);
       let { id } = request.params as { id: string };
@@ -174,6 +191,14 @@ export async function registerUserRoutes(fastify: FastifyInstance): Promise<void
         await processPendingMembersForUser(updatedUser);
         return withSuperAdminFlag(updatedUser);
       }
+      // Other users: must be logged in, and be that user, share an organisation with them, or be a super admin.
+      const authRequest = request as AuthenticatedRequest;
+      await authenticate(authRequest, reply);
+      if (reply.sent) return;
+      if (!(await canViewUser(authRequest.userId, id))) {
+        reply.code(403).send({ error: 'You can only view users who share an organisation with you' });
+        return;
+      }
       const user = await getUser(id);
       if (!user) {
         reply.code(404).send({ error: 'User not found' });
@@ -183,9 +208,10 @@ export async function registerUserRoutes(fastify: FastifyInstance): Promise<void
       return withSuperAdminFlag(user);
   });
 
-  // Security: Authenticated users only. No organisation filtering - returns all users matching search query.
+  // Security: Super admins only - this lists every user (with emails) across all organisations.
   fastify.get('/user', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccess(request, reply, ['developer', 'admin'])) return;
+    if (!(await checkSuperAdmin(request, reply))) return;
     const query = (request.query as any).q as string | undefined;
     const searchQuery = query ? new SearchQuery(query) : null;
     const users = await listUsers(searchQuery);
@@ -245,9 +271,10 @@ export async function registerUserRoutes(fastify: FastifyInstance): Promise<void
     return user;
   });
 
-  // Security: Authenticated users only. No ownership check - any authenticated user can delete any user by ID.
+  // Security: Admin role and super admin only.
   fastify.delete('/user/:id', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
     if (!checkAccess(request, reply, ['admin'])) return;
+    if (!(await checkSuperAdmin(request, reply))) return;
     const { id } = request.params as { id: string };
     const deleted = await deleteUser(id);
     if (!deleted) {
