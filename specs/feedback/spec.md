@@ -21,7 +21,7 @@ We use the OTel attribute names, but on a span rather than an event (events need
 
 Feedback is sent as a separate span in the same trace.
 
-- Parent: the root span of the trace, if known. If not known, the client uses a random parent span ID (OTel needs a valid parent to keep the trace ID). The server then finds the root itself.
+- Parent: the root span of the trace, if known. If not known, the client uses the constant parent span ID `ffffffffffffffff` meaning "unknown" (OTel needs a valid parent to keep the trace ID; all-zeros is invalid). The server then finds the root itself.
 - Span name: `feedback`
 - Attributes:
   - `gen_ai.evaluation.name` (required) - marks this as a feedback span. Default "user_feedback". Guardrails and evaluators use their own name.

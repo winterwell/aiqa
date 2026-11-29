@@ -10,6 +10,7 @@ import {
   GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
   GEN_AI_SERVER_TIME_TO_FIRST_OUTPUT_TOKEN,
   GEN_AI_COST_USD,
+  UNKNOWN_PARENT_SPAN_ID,
 } from '../common/constants_otel.js';
 
 const TRACE_PARTIAL = 'trace.partial';
@@ -170,7 +171,7 @@ export async function propagateTokenCostsToRootSpan(
   const missingParentIds = new Set<string>();
   for (const span of spans) {
     const parentSpanId = (span as any).parent;
-    if (parentSpanId && !spanMap.has(parentSpanId)) {
+    if (parentSpanId && parentSpanId !== UNKNOWN_PARENT_SPAN_ID && !spanMap.has(parentSpanId)) {
       missingParentIds.add(parentSpanId);
     }
   }

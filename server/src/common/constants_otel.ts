@@ -48,4 +48,7 @@ export const GEN_AI_EVALUATION_SCORE_VALUE = 'gen_ai.evaluation.score.value';
 export const GEN_AI_EVALUATION_SCORE_LABEL = 'gen_ai.evaluation.score.label';
 /** free-text comment */
 export const GEN_AI_EVALUATION_EXPLANATION = 'gen_ai.evaluation.explanation';
+/** Parent span ID meaning "unknown" - e.g. for feedback spans when the root span ID is not known.
+ * OTel needs a valid (non-zero) parent ID to keep the trace ID. */
+export const UNKNOWN_PARENT_SPAN_ID = 'ffffffffffffffff';
 export const GEN_AI_OPERATION_NAME = 'gen_ai.operation.name';
