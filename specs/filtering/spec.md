@@ -1,3 +1,7 @@
+# Filtering Underlying Data
+This spec is about filtering what gets stored as part of managing storage space.
+See webapp/view-filters for UI-level filters.
+
 Status: TODO
 
 The clients should support only sending a fraction of traces for efficiency (of memory, bandwidth, and storage). 
