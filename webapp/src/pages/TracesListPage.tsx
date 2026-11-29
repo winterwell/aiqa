@@ -5,7 +5,7 @@ import { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { searchSpans, deleteSpans, getOrganisationAccountUsage } from '../api';
 import { Span } from '../common/types';
-import { getSpanId, getTraceId } from '../common/types/Span.js';
+import { getSpanId, getTraceId, getFeedbackType } from '../common/types/Span.js';
 import { propFromString, setPropInString } from '../common/SearchQuery';
 import TableUsingAPI, { PageableData } from '../components/generic/TableUsingAPI';
 import TracesListDashboard from '../components/TracesListDashboard';
@@ -15,29 +15,12 @@ import { updateSpan } from '../api';
 import { TrashIcon } from '@phosphor-icons/react';
 import ConfirmDialog from '../components/generic/ConfirmDialog';
 import LinkId from '../components/LinkId';
-import { GEN_AI_OPERATION_NAME } from '../common/constants_otel';
+import { ExtendedColumnDef } from '../components/generic/TableUsingAPI';
 
-const getFeedback = (span: Span): { type: 'positive' | 'negative' | 'neutral' | null; comment?: string } | null => {
-  const attributes = (span as any).attributes || {};
-  const spanType = attributes[GEN_AI_OPERATION_NAME];
-  if (spanType === 'feedback') {
-    const feedback = attributes['feedback'];
-    const value = feedback?.value || attributes['feedback.value'] as string | undefined;
-    const comment = feedback?.comment || attributes['feedback.comment'] as string | undefined;
-    
-    let type: 'positive' | 'negative' | 'neutral' = 'neutral';
-    if (value === 'positive') {
-      type = 'positive';
-    } else if (value === 'negative') {
-      type = 'negative';
-    } else if (value === 'neutral') {
-      type = 'neutral';
-    }
-    
-    return { type, comment };
-  }
-  return null;
-};
+type FeedbackMap = Map<string, { type: 'positive' | 'negative' | 'neutral'; comment?: string }>;
+
+/** Pastel cell background: green / red for thumbs up / down, blue for other feedback */
+const FEEDBACK_CELL_CLASS = { positive: 'table-success', negative: 'table-danger', neutral: 'table-info' } as const;
 
 // Attributes we need for the traces list page
 const REQUIRED_ATTRIBUTES = [
@@ -50,18 +33,10 @@ const REQUIRED_ATTRIBUTES = [
   // 'attributes',
   'attributes.aiqa.experiment',
   'stats',
-].join(',');
-
-// Attributes we need for feedback spans
-const FEEDBACK_ATTRIBUTES = [
-  GEN_AI_OPERATION_NAME,
+  // feedback summary, copied onto root spans by the server
   'feedback',
-  /** value: positive, negative, neutral */
-  'feedback.value',
-  'feedback.comment',
 ].join(',');
 
-const FEEDBACK_BATCH_SIZE = 100;
 const CACHE_STALE_TIME = 5 * 60 * 1000; // 5 minutes
 
 type DateFilterType = '1h' | '1d' | '1w' | 'custom';
@@ -95,7 +70,6 @@ const TracesListPage: React.FC = () => {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [traceIdsForFeedback, setTraceIdsForFeedback] = useState<string[]>([]);
   const [enrichedSpans, setEnrichedSpans] = useState<Map<string, Span>>(new Map());
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [selectedRowIds, setSelectedRowIds] = useState<string[]>([]);
@@ -236,11 +210,6 @@ const TracesListPage: React.FC = () => {
       exclude: 'attributes.input,attributes.output',
     });
 
-    const traceIds = result.hits?.length
-      ? result.hits.map(span => getTraceId(span)).filter((id): id is string => !!id)
-      : [];
-    setTraceIdsForFeedback(traceIds);
-
     const enrichedMap = new Map<string, Span>();
     (result.hits || []).forEach(span => {
       const traceId = getTraceId(span);
@@ -251,40 +220,15 @@ const TracesListPage: React.FC = () => {
     return result;
   };
 
-  type FeedbackMap = Map<string, { type: 'positive' | 'negative' | 'neutral'; comment?: string }>;
-
-  // Separate query: load feedback in batches of 100 so table isn't blocked.
-  const loadFeedbackData = async (traceIds: string[]): Promise<FeedbackMap> => {
-    const feedbackData: FeedbackMap = new Map();
-    for (let i = 0; i < traceIds.length; i += FEEDBACK_BATCH_SIZE) {
-      const batch = traceIds.slice(i, i + FEEDBACK_BATCH_SIZE);
-      const traceIdQuery = batch.map(id => `trace:${id}`).join(' OR ');
-      const feedbackResult = await searchSpans({
-        organisationId: organisationId!,
-        query: `(${traceIdQuery}) AND attributes.${GEN_AI_OPERATION_NAME}:feedback`,
-        limit: batch.length,
-        offset: 0,
-        fields: FEEDBACK_ATTRIBUTES,
-      });
-      (feedbackResult.hits || []).forEach((span: Span) => {
-        const traceId = getTraceId(span);
-        if (traceId) {
-          const feedback = getFeedback(span);
-          if (feedback && feedback.type !== null) feedbackData.set(traceId, feedback);
-        }
-      });
-    }
-    return feedbackData;
-  };
-
-  const feedbackQueryKey = ['feedback-spans', organisationId, traceIdsForFeedback.slice().sort().join(',')];
-  const { data: feedbackMapData } = useQuery({
-    queryKey: feedbackQueryKey,
-    queryFn: () => loadFeedbackData(traceIdsForFeedback),
-    enabled: traceIdsForFeedback.length > 0 && !!organisationId,
-    staleTime: CACHE_STALE_TIME,
-  });
-  const feedbackMap = traceIdsForFeedback.length > 0 && feedbackMapData ? feedbackMapData : (new Map() as FeedbackMap);
+  // Feedback per trace, from the root span's feedback summary
+  const feedbackMap: FeedbackMap = useMemo(() => {
+    const map: FeedbackMap = new Map();
+    enrichedSpans.forEach((span, traceId) => {
+      const type = getFeedbackType(span.feedback);
+      if (type) map.set(traceId, { type, comment: span.feedback?.explanation });
+    });
+    return map;
+  }, [enrichedSpans]);
 
   // TODO experiment ID to name lookup
   
@@ -517,7 +461,12 @@ const TracesListPage: React.FC = () => {
           );
         },
         enableSorting: true,
-      },
+        cellClassName: (row: Span) => {
+          const traceId = getTraceId(row);
+          const type = traceId ? feedbackMap.get(traceId)?.type : undefined;
+          return type ? FEEDBACK_CELL_CLASS[type] : undefined;
+        },
+      } as ExtendedColumnDef<Span>,
       {
         id: 'descendants',
         header: 'Spans',
@@ -574,7 +523,6 @@ const TracesListPage: React.FC = () => {
       // Invalidate both the table-data queries and trace-related queries
       queryClient.invalidateQueries({ queryKey: ['table-data', 'traces', organisationId] });
       queryClient.invalidateQueries({ queryKey: ['traces', organisationId] });
-      queryClient.invalidateQueries({ queryKey: ['feedback-spans', organisationId] });
       setDeleteModalOpen(false);
       setSelectedRowIds([]);
       setSelectedRows([]);

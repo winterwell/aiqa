@@ -4,13 +4,14 @@ import { updateExperiment } from '../db/db_sql.js';
 import { authenticate, AuthenticatedRequest, checkAccess } from '../server_auth.js';
 import { checkAccessDeveloperOrAdmin } from './route_helpers.js';
 import SearchQuery from '../common/SearchQuery.js';
-import Span, { getSpanId, getTraceId } from '../common/types/Span.js';
+import Span, { getSpanId, getTraceId, getFeedbackType } from '../common/types/Span.js';
 import { addTokenCost } from '../token_cost.js';
 import { checkRateLimit, recordSpanPosting } from '../rate_limit.js';
 import { getExperiment, getOrganisation, getOrganisationAccountByOrganisation, recordRateLimitHit } from '../db/db_sql.js';
 import { getOrganisationThreshold } from '../common/subscription_defaults.js';
 import { parseOtlpProtobuf } from '../utils/otlp_protobuf.js';
 import { propagateTokenCostsToRootSpan } from './server-span-utils.js';
+import { propagateFeedbackToRootSpan } from './server-feedback.js';
 import { recalculateSummaryResults } from '../experiments/summary.js';
 import { AIQA_EXPERIMENT_ID, GEN_AI_USAGE_TOTAL_TOKENS, GEN_AI_COST_USD } from '../common/constants_otel.js';
 
@@ -260,6 +261,8 @@ export async function processOtlpTraceExport(
   spansWithOrg.forEach(span => addTokenCost(span));
   // propagate token costs to the root span
   const rootSpans = await propagateTokenCostsToRootSpan(spansWithOrg);
+  // copy feedback summaries onto root spans
+  await propagateFeedbackToRootSpan(spansWithOrg);
   // Save spans (may throw ConnectionError for Elasticsearch)
   const spanIds = spansWithOrg.map(span => getSpanId(span));
   console.log(`spans.ts processOtlpTraceExport: Bulk inserting ${spansWithOrg.length} spans for organisation ${organisation} ids: ${spanIds}`);
@@ -496,19 +499,12 @@ export async function registerSpanRoutes(fastify: FastifyInstance): Promise<void
       }
     }
 
-    // feedback:positive / feedback:negative in query → resolve to attribute.feedback (trace IDs from feedback spans), then filter root spans
+    // feedback:positive / feedback:negative in query → filter on the root span's feedback summary (see specs/feedback/spec.md)
     let resolvedQ = (query?.trim() || 'parent:unset');
     const feedbackValue = SearchQuery.propFromString(resolvedQ, 'feedback');
     if (feedbackValue === 'positive' || feedbackValue === 'negative') {
       resolvedQ = SearchQuery.setPropInString(resolvedQ, 'feedback', null);
-      const feedbackSpanQuery = `attributes.feedback.value:${feedbackValue}`;
-      const feedbackResult = await searchSpans({searchQuery: feedbackSpanQuery, organisation: organisationId, limit: 1000, offset: 0, _source_includes: ['trace'], _source_excludes: undefined});
-      const traceIds = feedbackResult.hits.map((s: Span) => s.trace).filter(Boolean) as string[];
-      if (traceIds.length === 0) {
-        return { hits: [], total: 0, limit, offset };
-      }
-      const traceIdClause = traceIds.map((id: string) => `trace:${id}`).join(' OR ');
-      resolvedQ = resolvedQ ? `(${traceIdClause}) AND (${resolvedQ})` : `(${traceIdClause})`;
+      resolvedQ = SearchQuery.setPropInString(resolvedQ, 'feedback.value', feedbackValue === 'positive' ? '>0' : '<0');
     }
 
     const searchQuery = new SearchQuery(resolvedQ);
@@ -578,7 +574,7 @@ export async function registerSpanRoutes(fastify: FastifyInstance): Promise<void
         organisation: organisationId,
         limit,
         offset: 0,
-        _source_includes: ['id', 'trace', 'name', 'start', 'end', 'stats', 'attributes.feedback'],
+        _source_includes: ['id', 'trace', 'name', 'start', 'end', 'stats', 'feedback'],
         _source_excludes: ['attributes.input', 'attributes.output', 'attributes.unindexed_attributes']
     });
 
@@ -621,12 +617,9 @@ export async function registerSpanRoutes(fastify: FastifyInstance): Promise<void
           }
 
           // Check for feedback
-          const feedback = span.attributes?.feedback;
-          if (feedback && typeof feedback === 'object' && !Array.isArray(feedback)) {
-            const value = (feedback as any).value;
-            if (value === 'positive') positiveFeedback++;
-            if (value === 'negative') negativeFeedback++;
-          }
+          const feedbackType = getFeedbackType(span.feedback);
+          if (feedbackType === 'positive') positiveFeedback++;
+          if (feedbackType === 'negative') negativeFeedback++;
         });
 
         if (traceTokensTotal > 0) {

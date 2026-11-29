@@ -82,6 +82,9 @@ export function generateSpanMappings(): any {
   const mappings = generateEsMappingsFromSchema(spanDef.properties);
   mappings.unindexed_attributes = { type: 'object', enabled: false };
   mappings._childStats = { type: 'object', enabled: false };
+  // epoch ms needs long (float loses precision); explanation is free text (keyword would fail on long comments)
+  mappings.feedback.properties.time = { type: 'long' };
+  mappings.feedback.properties.explanation = { type: 'text' };
   if (mappings.dataset) {
     console.warn(`Span should not have dataset field?! mappings.dataset:`, JSON.stringify(mappings.dataset, null, 2), "spanDef:", JSON.stringify(spanDef, null, 2));
     delete mappings.dataset;

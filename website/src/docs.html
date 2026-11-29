@@ -143,20 +143,49 @@ async function myAiFunction(prompt: string) {
 
 			<h3 id="feedback-tracing" class="h4 fw-bold mt-4 mb-3">Add feedback tracing</h3>
 			<p>
-				Send user feedback as a span in the same trace as the AI response, using your existing OTLP export to AIQA. Set these span attributes:
+				Record thumbs-up / thumbs-down and comments against a trace, even after it has finished. AIQA shows feedback in the Traces list, where you can filter and sort by it, and turn traces into Dataset Examples.
+			</p>
+			<p>With the Python client:</p>
+			<div class="card bg-dark text-light mb-4">
+				<div class="card-body">
+					<pre class="mb-0"><code>from aiqa import submit_feedback, get_active_trace_id, get_span_id
+
+# While handling the request, keep the IDs
+trace_id = get_active_trace_id()
+root_span_id = get_span_id()
+
+# Later, when the user clicks thumbs-up / thumbs-down
+await submit_feedback(trace_id, thumbs_up=False, comment="Wrong answer", root_span_id=root_span_id)</code></pre>
+				</div>
+			</div>
+			<p>With the JavaScript client:</p>
+			<div class="card bg-dark text-light mb-4">
+				<div class="card-body">
+					<pre class="mb-0"><code>import { submitFeedback } from 'aiqa-client';
+
+await submitFeedback(traceId, { thumbsUp: false, comment: 'Wrong answer', rootSpanId });</code></pre>
+				</div>
+			</div>
+			<p>
+				Or with plain OpenTelemetry: send a span named <code>feedback</code> in the same trace, as a child of the root span, with the
+				<a href="https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-events.md" target="_blank" rel="noopener">OpenTelemetry GenAI evaluation attributes</a>:
 			</p>
 			<div class="card bg-dark text-light mb-4">
 				<div class="card-body">
 					<pre class="mb-0"><code>{
-  "gen_ai.operation.name": "feedback",
-  "feedback.value": "positive",
-  "feedback.comment": "The answer was helpful"
+  "gen_ai.evaluation.name": "user_feedback",
+  "gen_ai.evaluation.score.value": -1,
+  "gen_ai.evaluation.score.label": "negative",
+  "gen_ai.evaluation.explanation": "Wrong answer"
 }</code></pre>
 				</div>
 			</div>
-			<p class="text-muted">
-				Use <code>negative</code> for a thumbs-down; the comment is optional. Keep the original trace ID so AIQA can associate the feedback with the response.
-			</p>
+			<ul class="text-muted">
+				<li><code>gen_ai.evaluation.name</code> is required. Use <code>user_feedback</code> for end-users, or your own name for guardrails and evaluators.</li>
+				<li>Score: 1 for thumbs-up, -1 for thumbs-down. Other scales (e.g. 1-10) also work.</li>
+				<li>The comment is optional. A comment with no score counts as negative.</li>
+				<li>If you do not know the root span ID, AIQA finds the root span of the trace.</li>
+			</ul>
 
 			<hr class="my-5"/>
 			<h2 id="run-experiments" class="h2 fw-bold mb-3">Run experiments</h2>

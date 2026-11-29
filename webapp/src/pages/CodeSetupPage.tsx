@@ -123,6 +123,14 @@ def my_function(x):
 
 result = my_function(5)
       `}</code></pre>
+      <SendFeedbackHelp code={`from aiqa import submit_feedback, get_active_trace_id, get_span_id
+
+# While handling the request (e.g. in the traced root function), keep the IDs
+trace_id = get_active_trace_id()
+root_span_id = get_span_id()
+
+# Later, when the user clicks thumbs-up / thumbs-down
+await submit_feedback(trace_id, thumbs_up=False, comment="Wrong answer", root_span_id=root_span_id)`} />
 
 <h5>That's it!</h5>
 <p>For setting extra attributes and other features - please see <code>tracing.py</code> in the client-python library.</p>
@@ -143,6 +151,14 @@ const tracedFn = withTracing(fn);
 
 // Just use the tracedFn as normal instead of the original fn
 tracedFn(5);`}</code></pre>
+<SendFeedbackHelp code={`import { submitFeedback, getTraceId, getSpanId } from 'aiqa-client';
+
+// While handling the request (e.g. in the traced root function), keep the IDs
+const traceId = getTraceId();
+const rootSpanId = getSpanId();
+
+// Later, when the user clicks thumbs-up / thumbs-down
+await submitFeedback(traceId, { thumbsUp: false, comment: 'Wrong answer', rootSpanId });`} />
 <h5>That's it!</h5>
 <p>For setting extra attributes and other features - please see <code>tracing.ts</code> in the client-js library.</p>
     </div>
@@ -260,6 +276,12 @@ gen_ai.response.finish_reason = "stop"
 gen_ai.response.id = "chatcmpl-123"
 gen_ai.usage.input_tokens = 10
 gen_ai.usage.output_tokens = 20`}</code></pre>
+
+      <SendFeedbackHelp code={`// A span named "feedback", in the same trace, as a child of the root span
+gen_ai.evaluation.name = "user_feedback"
+gen_ai.evaluation.score.value = -1     // 1 = thumbs-up, -1 = thumbs-down
+gen_ai.evaluation.score.label = "negative"
+gen_ai.evaluation.explanation = "Wrong answer"  // optional comment`} />
       
       <h5>More Information</h5>
       <p>
@@ -269,6 +291,22 @@ gen_ai.usage.output_tokens = 20`}</code></pre>
         </a>
       </p>
     </div>
+  );
+}
+
+/** Shared "Send feedback" section. Feedback spans use the OTel gen_ai.evaluation.* attributes - see specs/feedback/spec.md */
+function SendFeedbackHelp({ code }: { code: string }) {
+  return (
+    <>
+      <h5>Send user feedback</h5>
+      <p>
+        Record thumbs-up / thumbs-down and comments against a trace, even after it has finished.
+        Feedback is sent as a <code>feedback</code> span in the same trace, using the OpenTelemetry <code>gen_ai.evaluation.*</code> attributes.
+        Pass the root span ID if you have it; otherwise AIQA finds the root span.
+        You can then filter and sort traces by feedback, and turn them into Dataset Examples.
+      </p>
+      <pre><code>{code}</code></pre>
+    </>
   );
 }
 

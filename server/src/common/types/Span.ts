@@ -2,11 +2,31 @@ import { ReadableSpan } from '@opentelemetry/sdk-trace-base';
 import type EmbeddingMeta from './EmbeddingMeta.js';
 
 /**
- * Stored on spans as attributes.feedback.{value,comment}
+ * Feedback summary, copied by the server from a feedback span onto the root span of its trace.
+ * Fields mirror the gen_ai.evaluation.* attributes on the feedback span. See specs/feedback/spec.md
  */
 export interface Feedback {
-  value: 'positive' | 'negative' | 'neutral';
-  comment?: string;
+  /** gen_ai.evaluation.name e.g. "user_feedback" */
+  name?: string;
+  /** gen_ai.evaluation.score.value e.g. 1 (thumbs-up), -1 (thumbs-down), 0 (neutral).
+   * -1 if there is an explanation but no value. */
+  value?: number;
+  /** gen_ai.evaluation.score.label e.g. positive, negative */
+  label?: string;
+  /** gen_ai.evaluation.explanation - free-text comment */
+  explanation?: string;
+  /** ID of the feedback span */
+  span: string;
+  /** Feedback span start, epoch ms. Latest feedback wins. */
+  time: number;
+}
+
+/** positive / negative / neutral from the sign of feedback.value */
+export function getFeedbackType(feedback: Feedback | null | undefined): 'positive' | 'negative' | 'neutral' | null {
+  if (!feedback) return null;
+  const value = feedback.value;
+  if (typeof value !== 'number' || isNaN(value)) return 'neutral';
+  return value > 0 ? 'positive' : value < 0 ? 'negative' : 'neutral';
 }
 
 /** aggregate stats for a span and its children 
@@ -55,6 +75,8 @@ export default interface Span extends Omit<ReadableSpan, 'startTime' | 'endTime'
   annotations?: Record<string, any>;
   /** token usage etc computed from this + descendants */
   stats?: SpanStats;
+  /** Root spans only: summary of the latest feedback span in the trace. Set by the server. */
+  feedback?: Feedback;
   /**
    * Track child stats for non-leaf spans to avoid double-counting.
    */

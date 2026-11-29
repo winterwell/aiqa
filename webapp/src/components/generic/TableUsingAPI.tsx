@@ -78,8 +78,8 @@ export type ExtendedColumnDef<T> = ColumnDef<T> & {
   headerCell?: (header: Header<T, unknown>) => React.ReactNode;
   /** Optional class for `<th>` cells for this column. */
   headerClassName?: string;
-  /** Optional class for `<td>` cells for this column. */
-  cellClassName?: string;
+  /** Optional class for `<td>` cells for this column. Can be a function of the row, e.g. for per-row colouring. */
+  cellClassName?: string | ((row: T) => string | undefined);
 };
 /* convenience for typing columnDef as ExtendedColumnDef<any> */
 export function isHidden(columnDef: ColumnDef<any>) {
@@ -1015,7 +1015,7 @@ function TableCell<T>({
     return (
     <td 
       key={cell.id}
-      className={columnDef.cellClassName}
+      className={typeof columnDef.cellClassName === 'function' ? columnDef.cellClassName(cell.row.original) : columnDef.cellClassName}
       onClick={isSelectColumn ? (e) => e.stopPropagation() : undefined}
       style={{ ...columnDef.style, ...stickyStyle }}
     >

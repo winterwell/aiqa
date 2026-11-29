@@ -38,8 +38,14 @@ export const AIQA_EXPERIMENT_ID = 'aiqa.experiment';
  */
 export const AIQA_EXAMPLE_ID = 'aiqa.example';
 
-/**
- * positive, negative, neutral
- */
-export const FEEDBACK_VALUE = 'feedback.value';
+// Evaluation / feedback attributes. Used on feedback spans (see specs/feedback/spec.md).
+// https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/gen-ai-events.md
+/** Required on feedback spans - marks the span as feedback. e.g. "user_feedback" */
+export const GEN_AI_EVALUATION_NAME = 'gen_ai.evaluation.name';
+/** number e.g. 1 (thumbs-up), -1 (thumbs-down), 0 (neutral) */
+export const GEN_AI_EVALUATION_SCORE_VALUE = 'gen_ai.evaluation.score.value';
+/** low-cardinality string e.g. positive, negative, neutral */
+export const GEN_AI_EVALUATION_SCORE_LABEL = 'gen_ai.evaluation.score.label';
+/** free-text comment */
+export const GEN_AI_EVALUATION_EXPLANATION = 'gen_ai.evaluation.explanation';
 export const GEN_AI_OPERATION_NAME = 'gen_ai.operation.name';
