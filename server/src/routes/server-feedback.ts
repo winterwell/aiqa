@@ -55,16 +55,38 @@ async function findRootSpan(traceId: string, batch: Span[], organisation: string
   return result.hits.find(s => !isFeedbackSpan(s)) || null;
 }
 
+/** Feedback can arrive before its root span. Find stored feedback spans for the root spans in this batch. */
+async function findEarlierFeedbackSpans(batch: Span[], organisation: string): Promise<Span[]> {
+  const traceIds = [...new Set(batch.filter(s => !s.parent && !isFeedbackSpan(s)).map(s => s.trace))];
+  if (traceIds.length === 0) return [];
+  const result = await searchSpans({
+    searchQuery: SearchQuery.and(SearchQuery.setPropOr(null, 'trace', traceIds), `attributes.${GEN_AI_EVALUATION_NAME}:set`),
+    organisation,
+    limit: 1000,
+    offset: 0,
+    _source_includes: ['id', 'trace', 'start', 'attributes'],
+    _source_excludes: ['attributes.input', 'attributes.output'],
+  });
+  return result.hits;
+}
+
 /**
- * For each feedback span in the batch, set `feedback` on the root span of its trace (latest wins).
+ * For each feedback span in the batch - or stored earlier for a root in the batch - set `feedback` on the
+ * root span of its trace (latest wins).
  * Roots in the batch are modified in place (saved by the caller). Other roots are updated in the database.
  */
 export async function propagateFeedbackToRootSpan(spans: Span[]): Promise<void> {
   const organisation = spans[0]?.organisation;
   if (!organisation) return;
+  let earlierSpans: Span[] = [];
+  try {
+    earlierSpans = await findEarlierFeedbackSpans(spans, organisation);
+  } catch (error) {
+    console.error('propagateFeedbackToRootSpan: failed to load earlier feedback:', error);
+  }
   // latest feedback per trace
   const latestByTrace = new Map<string, Feedback>();
-  for (const span of spans) {
+  for (const span of [...earlierSpans, ...spans]) {
     const feedback = getFeedbackFromSpan(span);
     if (!feedback) continue;
     const prev = latestByTrace.get(span.trace);

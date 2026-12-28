@@ -1,0 +1,15 @@
+/**
+ * Review queue: traces with negative feedback which nobody has looked at yet.
+ * Reviewed traces have a tag on their root span.
+ */
+import type { Span } from '../common/types';
+
+export const REVIEWED_TAG = 'reviewed';
+
+export const TO_REVIEW_QUERY = `feedback:negative AND -tags:${REVIEWED_TAG}`;
+
+export const FEEDBACK_ICONS = { positive: '👍', negative: '👎', neutral: '○' } as const;
+
+export function isReviewed(rootSpan: Span): boolean {
+  return !!rootSpan.tags?.includes(REVIEWED_TAG);
+}

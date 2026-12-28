@@ -6,7 +6,8 @@ import { getExample, updateExample, getDataset, deleteExample, listExperiments, 
 import { useToast } from '../utils/toast';
 import type { Example, Span } from '../common/types';
 import type Dataset from '../common/types/Dataset';
-import Metric from '../common/types/Metric';
+import Metric, { isExampleSpecificMetric } from '../common/types/Metric';
+import { getMetricOverrides, mergeExampleMetrics } from '../common/example-metrics';
 import type Experiment from '../common/types/Experiment';
 import type { Result as ExperimentResult } from '../common/types/Experiment';
 import JsonObjectViewer from '../components/generic/JsonObjectViewer';
@@ -15,11 +16,12 @@ import Tags from '../components/generic/Tags';
 import MetricModal, { addOrEditMetric, deleteMetric } from '../components/MetricModal';
 import Page from '../components/generic/Page';
 import { getStartTime, formatMetricValue, getSpanMetricValue } from '../utils/span-utils';
-import { DEFAULT_SYSTEM_METRICS, SPECIFIC_METRIC, SPECIFIC_METRIC_ID } from '../common/defaultSystemMetrics';
+import { DEFAULT_SYSTEM_METRICS, SPECIFIC_METRIC_ID } from '../common/defaultSystemMetrics';
 import { getMetrics } from '../utils/metric-utils';
 import { searchSpans } from '../api';
 import { asArray } from '../common/utils/miscutils';
-import { getExampleInput, getFirstSpan, getExampleTraceId } from '../utils/example-utils';
+import { getExampleInput, getFirstSpan, getExampleTraceId, getMetricText } from '../utils/example-utils';
+import ExampleTargetsCard from '../components/ExampleTargetsCard';
 import MultiTurnExampleInputEditor from '../components/MultiTurnExampleInputEditor';
 import {
   isMultiTurnTaggedInputString,
@@ -171,6 +173,13 @@ function InputCard({
   );
 }
 
+const METRIC_TEXT_LABELS: Partial<Record<Metric['type'], string>> = {
+  contains: 'Must contain',
+  not_contains: 'Must not contain',
+  llm: 'Prompt',
+  javascript: 'Code',
+};
+
 // MetricCardItem component - reusable card for displaying a single metric
 function MetricCardItem({
   metric,
@@ -184,6 +193,7 @@ function MetricCardItem({
   onEdit: () => void;
   onDelete?: () => void;
 }) {
+  const metricText = getMetricText(metric);
   return (
     <Card className="mb-2">
       <CardBody>
@@ -205,19 +215,11 @@ function MetricCardItem({
           <Badge color="info">{metric.type}</Badge>
           {metric.unit && <Badge color="secondary">{metric.unit}</Badge>}
         </div>
-        {metric.type === 'llm' && (metric.prompt || metric.promptCriteria) && (
+        {metricText && (
           <div className="mt-2">
-            <strong className="small d-block mb-1">Prompt:</strong>
+            <strong className="small d-block mb-1">{METRIC_TEXT_LABELS[metric.type]}{metric.field && ` (in ${metric.field})`}:</strong>
             <pre className="small bg-light p-2 mb-0" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {metric.prompt || metric.promptCriteria}
-            </pre>
-          </div>
-        )}
-        {metric.type === 'javascript' && metric.code && (
-          <div className="mt-2">
-            <strong className="small d-block mb-1">Code:</strong>
-            <pre className="small bg-light p-2 mb-0" style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
-              {metric.code}
+              {metricText}
             </pre>
           </div>
         )}
@@ -266,19 +268,12 @@ function MetricsCard({
     return Array.from(metricMap.values());
   }, [datasetMetrics]);
 
-  // specific metrics - Keep the Example ones, copy in blanks from allDatasetMetrics
+  // Specific metrics, with the example's values filled in
   const specificMetrics = useMemo(() => {
-    const metricsArray = example.metrics ? asArray(example.metrics) as Metric[] : [];
-    // copy in non-duplicate dataset metrics
-    allDatasetMetrics.forEach(metric => {
-      if (metric.id === 'specific' || metric.specific) {
-        if (!metricsArray.find(m => m.id === metric.id)) {
-          metricsArray.push({...metric});
-        }
-      }
-    });
-    return metricsArray.filter(m => m.id === 'specific' || m.specific) || [];
-  }, [example.metrics, allDatasetMetrics]);
+    const exampleIds = (asArray(example.metrics) as Metric[]).map(m => m.id);
+    return mergeExampleMetrics(datasetMetrics, example.metrics)
+      .filter(m => isExampleSpecificMetric(m) || exampleIds.includes(m.id));
+  }, [example.metrics, datasetMetrics]);
 
   const datasetMetricsText = allDatasetMetrics.filter(m => !m.specific).map(m => m.name || m.id || 'Unknown').join(', ');
 
@@ -298,14 +293,11 @@ function MetricsCard({
         )}
           <strong className="mb-2 d-block">Example specific criteria:</strong>
         {specificMetrics.map(specificMetric => (
-          <div className="mb-2">
+          <div className="mb-2" key={specificMetric.id}>
             <MetricCardItem
               metric={specificMetric}
               onEdit={() => {
-                onEditMetric(allDatasetMetrics.findIndex(m => m.id === specificMetric.id), {
-                  ...specificMetric,
-                  name: specificMetric.name || 'Example Specific',
-                }, example);
+                onEditMetric(allDatasetMetrics.findIndex(m => m.id === specificMetric.id), specificMetric, example);
               }}
               // onDelete={() => onDeleteMetric(specificMetricIndex)}
             />
@@ -390,16 +382,14 @@ function OutputsCard({ example, dataset }: { example: Example; dataset: Dataset 
   // When no dataset, fall back to system metrics so we still show duration, tokens, cost, spans.
   const datasetMetrics = useMemo(() => {
     const all = dataset ? getMetrics(dataset) : DEFAULT_SYSTEM_METRICS;
-    return all.filter((m) => (m.id || m.name) !== SPECIFIC_METRIC_ID);
+    return all.filter((m) => !isExampleSpecificMetric(m));
   }, [dataset]);
 
   // Metrics that are scored by experiments (custom + specific). We display these with optional messages.
   const experimentScoredMetrics = useMemo(() => {
-    const all = dataset ? getMetrics(dataset) : [];
-    const nonSystem = all.filter((m) => m.type !== 'system');
-    const hasSpecific = nonSystem.some((m) => (m.id || m.name) === SPECIFIC_METRIC_ID);
-    return hasSpecific ? nonSystem : [...nonSystem, SPECIFIC_METRIC];
-  }, [dataset]);
+    const datasetMetrics = dataset ? getMetrics(dataset) : [];
+    return mergeExampleMetrics(datasetMetrics, example.metrics).filter((m) => m.type !== 'system');
+  }, [dataset, example.metrics]);
 
   const formatExperimentScore = (metric: Metric, value: number | null | undefined) => {
     if (value === null || value === undefined) return '—';
@@ -591,16 +581,11 @@ const ExampleDetailsPage: React.FC = () => {
   });
 
   const handleSaveMetric = (metric: Partial<Metric>) => {
-    // Ensure the metric has id "specific" if we're editing the specific metric
-    if (editingMetricIndex !== null && example?.metrics) {
-      const metricsArray = asArray(example.metrics) as Metric[];
-      const existingMetric = metricsArray[editingMetricIndex];
-      if (existingMetric?.id === 'specific') {
-        metric.id = 'specific';
-      }
-    }
-    const metricsArray = asArray(example?.metrics) as Metric[];
-    const updatedMetrics = addOrEditMetric(metric, metricsArray);
+    // Only store what differs from the dataset's metric, so later edits to the dataset still apply
+    const datasetMetric = (asArray(dataset?.metrics) as Metric[]).find(m => m.id === metric.id);
+    const overrides = getMetricOverrides(metric as Metric, datasetMetric);
+    const exampleMetrics = asArray(example?.metrics) as Metric[];
+    const updatedMetrics = overrides ? addOrEditMetric(overrides, exampleMetrics) : deleteMetric(metric as Metric, exampleMetrics);
     updateExampleMutation.mutate({ metrics: updatedMetrics });
     setIsMetricModalOpen(false);
     setEditingMetricIndex(null);
@@ -635,9 +620,7 @@ const ExampleDetailsPage: React.FC = () => {
     );
   }
 
-  const firstSpan = getFirstSpan(example);
   const traceId = getExampleTraceId(example);
-  const hasSpan = firstSpan !== null;
 
   const backUrl = example.dataset 
     ? `/organisation/${organisationId}/dataset/${example.dataset}`
@@ -660,10 +643,10 @@ const ExampleDetailsPage: React.FC = () => {
             tags={example.tags || []}
             setTags={(tags) => updateExampleMutation.mutate({ tags })}
           />
-          {hasSpan && traceId && (
+          {traceId && (
             <p className="mt-3">
               <Link 
-                to={`/organisation/${organisationId}/traces/${traceId}`}
+                to={`/organisation/${organisationId}/traces/${traceId}${example.span ? `/${example.span}` : ''}`}
                 className="btn btn-link"
               >
                 View Trace Details
@@ -678,6 +661,10 @@ const ExampleDetailsPage: React.FC = () => {
           <InputCard 
             example={example} 
             onUpdateInput={(input) => updateExampleMutation.mutate({ input })}
+          />
+          <ExampleTargetsCard
+            outputs={example.outputs}
+            onUpdate={(outputs) => updateExampleMutation.mutate({ outputs })}
           />
           <MetricsCard
             example={example}

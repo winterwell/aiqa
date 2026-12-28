@@ -18,7 +18,7 @@ import {
 } from '../api';
 import type { Dataset, Example, Span } from '../common/types';
 import type Experiment from '../common/types/Experiment';
-import Metric, { isExampleSpecificMetric } from '../common/types/Metric';
+import Metric from '../common/types/Metric';
 import { getSpanId } from '../common/types';
 import { getStartTime, getEndTime, getDurationMs } from '../utils/span-utils';
 import { useToast } from '../utils/toast';
@@ -33,10 +33,11 @@ import NameAndDeleteHeader from '../components/generic/NameAndDeleteHeader';
 import Page from '../components/generic/Page';
 import Spinner from '../components/generic/Spinner';
 import MetricCard from '../components/dashboard/MetricCard';
-import { DEFAULT_SYSTEM_METRICS, SPECIFIC_METRIC } from '../common/defaultSystemMetrics';
+import { DEFAULT_SYSTEM_METRICS } from '../common/defaultSystemMetrics';
 import { asArray, truncate, asDate } from '../common/utils/miscutils';
 import { Copy, Trash } from '@phosphor-icons/react';
-import { getTruncatedDisplayString, getFirstSpan, getExampleSpecificMetricText, getExampleMetricDisplayText } from '../utils/example-utils';
+import { getExampleSpecificMetrics } from '../utils/metric-utils';
+import { getTruncatedDisplayString, getFirstSpan, getExampleMetricText } from '../utils/example-utils';
 import DatasetDetailsDashboard from '../components/DatasetDetailsDashboard';
 import { CopyDatasetModal } from '../components/CopyDatasetModal';
 
@@ -236,13 +237,7 @@ const DatasetDetailsPage: React.FC = () => {
       total: result.total,
     };
   };
-  const exampleSpecificMetrics = useMemo(() => {
-    const esms = (asArray(dataset?.metrics) as Metric[]).filter(isExampleSpecificMetric);
-    if ( !esms.find(m => m.id === SPECIFIC_METRIC.id)) {
-      esms.push(SPECIFIC_METRIC);
-    }
-    return esms.sort((a, b) => a.name?.localeCompare(b.name || '') || 0);
-  }, [dataset?.metrics]);
+  const exampleSpecificMetrics = useMemo(() => getExampleSpecificMetrics(dataset), [dataset]);
 
   const columns = useMemo<ColumnDef<Example>[]>(
     () => {
@@ -287,9 +282,9 @@ const DatasetDetailsPage: React.FC = () => {
         ...exampleSpecificMetrics.map((specificMetric) => ({
           id: specificMetric.id,
           header: specificMetric.name || specificMetric.id,
-          csvValue: (item) => getExampleSpecificMetricText(item, specificMetric.id),
+          csvValue: (item) => getExampleMetricText(item, specificMetric),
           cell: ({ row }) => {
-            const specificText = getExampleSpecificMetricText(row.original, specificMetric.id);
+            const specificText = getExampleMetricText(row.original, specificMetric);
             if (!specificText) {
               return <span className="text-muted">—</span>;
             }

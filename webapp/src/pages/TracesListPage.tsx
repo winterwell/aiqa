@@ -1,6 +1,6 @@
 import React, { useMemo, useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Container, Row, Col, FormGroup, Label, Input, Form, Button, Alert } from 'reactstrap';
+import { Container, Row, Col, FormGroup, Label, Input, Form, Button, ButtonGroup, Alert } from 'reactstrap';
 import { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { searchSpans, deleteSpans, getOrganisationAccountUsage } from '../api';
@@ -13,6 +13,7 @@ import { getStartTime, getDurationMs, durationString, formatCost, prettyNumber }
 import Page from '../components/generic/Page';
 import { updateSpan } from '../api';
 import { TrashIcon } from '@phosphor-icons/react';
+import { TO_REVIEW_QUERY } from '../utils/feedback-review';
 import ConfirmDialog from '../components/generic/ConfirmDialog';
 import LinkId from '../components/LinkId';
 import { ExtendedColumnDef } from '../components/generic/TableUsingAPI';
@@ -117,13 +118,16 @@ const TracesListPage: React.FC = () => {
   const searchQuery = searchParams.get('search') || '';
   const [searchInput, setSearchInput] = useState<string>(searchQuery);
 
-  const setSearchWithFeedback = (feedback: 'positive' | 'negative' | null) => {
-    const newSearch = setPropInString(searchQuery, 'feedback', feedback ?? null);
+  const isReviewQueue = searchQuery === TO_REVIEW_QUERY;
+
+  const setSearch = (newSearch: string) => {
     const next = new URLSearchParams(searchParams);
     if (newSearch) next.set('search', newSearch);
     else next.delete('search');
     setSearchParams(next, { replace: true });
   };
+  const setSearchWithFeedback = (feedback: 'positive' | 'negative' | null) =>
+    setSearch(setPropInString(isReviewQueue ? '' : searchQuery, 'feedback', feedback));
   const fb = propFromString(searchQuery, 'feedback');
   const feedbackInSearch = (fb === 'positive' || fb === 'negative') ? fb : null;
   
@@ -453,9 +457,14 @@ const TracesListPage: React.FC = () => {
               )}
               {feedback.type === 'neutral' && <span className="text-muted">○</span>}
               {feedback.comment && (
-                <span className="ms-2" title={feedback.comment}>
+                <Link
+                  className="ms-2 text-decoration-none"
+                  to={`/organisation/${organisationId}/traces/${traceId}/${row.original.feedback?.span ?? ''}`}
+                  onClick={(e) => e.stopPropagation()}
+                  title={feedback.comment}
+                >
                   💬
-                </span>
+                </Link>
               )}
             </span>
           );
@@ -662,6 +671,12 @@ const TracesListPage: React.FC = () => {
         </Col>
       </Row> */}
 
+      <ButtonGroup size="sm" className="mt-3">
+        <Button outline={!!searchQuery} color="primary" onClick={() => setSearch('')}>All</Button>
+        <Button outline={!isReviewQueue} color="primary" onClick={() => setSearch(TO_REVIEW_QUERY)}
+          title="Traces with negative feedback, which are not marked as reviewed">👎 To review</Button>
+      </ButtonGroup>
+
       {enrichedSpans.size > 0 && (
         <Row className="mt-3">
           <Col>
@@ -695,7 +710,9 @@ const TracesListPage: React.FC = () => {
             onRowClick={(span) => {
               const traceId = getTraceId(span);
               if (traceId) {
-                navigate(`/organisation/${organisationId}/traces/${traceId}`);
+                // When reviewing, go straight to the feedback
+                const spanPath = isReviewQueue && span.feedback?.span ? `/${span.feedback.span}` : '';
+                navigate(`/organisation/${organisationId}/traces/${traceId}${spanPath}`);
               }
             }}
             enableRowSelection={true}

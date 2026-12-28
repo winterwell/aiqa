@@ -35,6 +35,12 @@ jobs:
         working-directory: ./server
         run: pnpm install --no-frozen-lockfile
 
+      - name: Stamp the version file with this commit
+        run: |
+          FILE=server/src/version.json
+          jq --arg commit "$GITHUB_SHA" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.GIT_COMMIT = $commit | .DATE = $date' "$FILE" > version.tmp
+          mv version.tmp "$FILE"
+
       - name: Build server
         working-directory: ./server
         run: pnpm run build

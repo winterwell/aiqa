@@ -1,27 +1,32 @@
 import Metric from './common/types/Metric.js';
 import Model from './common/types/Model.js';
-import { getDefaultLLMPrompt } from './common/llmPromptTemplate.js';
+import Example from './common/types/Example.js';
+import { MetricResult } from './common/types/Experiment.js';
+import { getJudgePrompt } from './common/llmPromptTemplate.js';
+import { scoreContains } from './common/common-scoring.js';
 import { getModel, listModels } from './db/db_sql.js';
 import { VM } from 'vm2';
 
 /**
  * Score a metric based on its type.
- * TODO: Implement actual scoring logic for each metric type.
  * 
- * @param metric - The metric definition
+ * @param metric - The metric definition, with any example-specific values filled in (see getMetricsForExample)
  * @param output - The output to score
  * @param example - The example (for context, expected outputs, etc.)
- * @returns The score as a number, or null if the metric cannot be computed here
+ * @returns The score, and maybe a message giving the reason. Throws if the metric cannot be scored.
  */
 export async function scoreMetric(
 	organisationId: string,
   metric: Metric,
   output: any,
-  example: any
-): Promise<number> {
+  example: Example
+): Promise<MetricResult> {
 	switch (metric.type) {
     case 'javascript':
-		return scoreMetricJavascript(metric, output, example);
+		return { score: await scoreMetricJavascript(metric, output, example) };
+    case 'contains':
+    case 'not_contains':
+		return scoreContains(metric, output);
     case 'llm':
 		return scoreMetricLLM(organisationId, metric, output, example);
     case 'number':
@@ -96,66 +101,60 @@ function scoreMetricJavascript(metric: Metric, output: any, example: any): Promi
 }
 
 
-async function scoreMetricLLM(organisationId: string, metric: Metric, output: any, example: any): Promise<number> {
-	// Get the model from metric parameters
+/** The input an example runs with: example.input, else the first span's input. */
+function getExampleInput(example: Example): any {
+	const attributes = example.spans?.[0]?.attributes;
+	return example.input ?? attributes?.input ?? attributes?.['gen_ai.input.messages'];
+}
+
+/** The model named by the metric, else the first LLM model for this org that has an API key. */
+async function getJudgeModel(organisationId: string, metric: Metric): Promise<Model> {
 	const modelId = metric.parameters?.model || metric.parameters?.modelId;
-	let model: Model | null = null;
-	
 	if (modelId) {
-		model = await getModel(modelId);
+		const model = await getModel(modelId);
 		if (!model) {
 			throw new Error(`Model not found: ${modelId}`);
 		}
 		if (model.organisation !== organisationId) {
 			throw new Error('Model does not belong to the organisation');
 		}
-	} else {
-		// No model specified: use first LLM model for this org that has an API key
-		const orgModels = await listModels(organisationId);
-		model = orgModels.find(m => ['openai', 'anthropic', 'google', 'azure'].includes(m.provider) && m.key) ?? null;
-		if (!model) {
-			throw new Error('No LLM model with an API key found for this organisation. Add a model (OpenAI, Anthropic, Google or Azure) with a key, or set metric.parameters.model.');
-		}
+		return model;
 	}
-	
-	// Build the prompt (promptCriteria uses default template when no full prompt set)
-	let prompt = metric.parameters?.prompt || metric.prompt
-		|| (metric.promptCriteria && getDefaultLLMPrompt(metric.promptCriteria));
-	if (!prompt) {
-		// do we have good/bad targets?		
-		if (example.outputs?.good || example.outputs?.bad) {
-			let goodBad = [
-				example.outputs?.good && 'good',
-				example.outputs?.bad && 'bad'
-			].filter(Boolean).join(' and ');
-			prompt = `You are a tester that scores the quality of outputs.
-You are given the actual output and target ${goodBad} outputs.
-You need to score the output on a scale of 0 to 100.
-Good output: ${JSON.stringify(example.outputs.good)}
-Bad output: ${JSON.stringify(example.outputs.bad)}
-Actual output: ${JSON.stringify(output)}
-Respond with a number between 0 and 100.`;
-		} else {
-			throw new Error('LLM metric requires a prompt in metric.prompt or metric.parameters.prompt, or example.outputs.good/bad for auto-generated prompt');
-		}
+	const orgModels = await listModels(organisationId);
+	const model = orgModels.find(m => ['openai', 'anthropic', 'google', 'azure'].includes(m.provider) && m.key);
+	if (!model) {
+		throw new Error('No LLM model with an API key found for this organisation. Add a model (OpenAI, Anthropic, Google or Azure) with a key, or set metric.parameters.model.');
 	}
+	return model;
+}
 
-	// Call the LLM
+async function scoreMetricLLM(organisationId: string, metric: Metric, output: any, example: Example): Promise<MetricResult> {
+	const model = await getJudgeModel(organisationId, metric);
+	const prompt = getJudgePrompt({
+		prompt: metric.parameters?.prompt || metric.prompt,
+		criteria: metric.promptCriteria,
+		input: getExampleInput(example),
+		output,
+		good: example.outputs?.good,
+		bad: example.outputs?.bad,
+	});
 	const llmResult = await callLLM(model, prompt);
+	return parseJudgeReply(llmResult.content);
+}
 
-	// Try to extract the score from the LLM's result text
-	let score = Number(llmResult.content);
-	// Try to extract a number even if text has explanations, e.g. "Score: 7/10" or "7"
-	if (isNaN(score)) {
-		const match = llmResult.content.match(/([-+]?\d*\.?\d+)/);
-		if (match) {
-			score = Number(match[1]);
-		}
+/** Read {score, message} from the judge's reply. Allows for text around the JSON, or a bare number. */
+export function parseJudgeReply(content: string): MetricResult {
+	let reply: any;
+	try {
+		reply = JSON.parse(content.match(/\{[\s\S]*\}/)?.[0] ?? content);
+	} catch {
+		// fall through to the error below
 	}
-	if (!isFinite(score)) {
-		throw new Error(`LLM did not return a finite score: "${llmResult.content}"`);
+	const score = typeof reply === 'object' ? reply?.score : reply;
+	if (typeof score !== 'number' || !(score >= 0 && score <= 1)) {
+		throw new Error(`The LLM judge did not return a score from 0 to 1: "${content}"`);
 	}
-	return score;
+	return { score, ...(reply.message && { message: String(reply.message) }) };
 }
 
 interface LLMResult {

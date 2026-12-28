@@ -1,18 +1,20 @@
 
-import type Metric from '../common/types/Metric';
+import Metric, { isExampleSpecificMetric } from '../common/types/Metric';
 import type Dataset from '../common/types/Dataset';
 import type Experiment from '../common/types/Experiment';
+import { asArray } from '../common/utils/miscutils';
 import { DEFAULT_SYSTEM_METRICS, SPECIFIC_METRIC } from '../common/defaultSystemMetrics';
 
 
+/**
+ * The dataset's own metrics, plus the system metrics - which are always tracked.
+ * Also the LLM judge, as older examples can use it without the dataset listing it.
+ */
 export function getMetrics(dataset: Dataset): Metric[] {
 	if ( ! dataset) return [];
 	const allMetrics = []
-	if (dataset.metrics) {
-		allMetrics.push(...dataset.metrics);
-	}
-    allMetrics.push(...DEFAULT_SYSTEM_METRICS);
-	allMetrics.push(SPECIFIC_METRIC);
+	allMetrics.push(...asArray(dataset.metrics));
+	allMetrics.push(...DEFAULT_SYSTEM_METRICS, SPECIFIC_METRIC);
     const metric4id = {};
 	for (const metric of allMetrics) {
 		if ( ! metric4id[metric.id]) {
@@ -21,6 +23,12 @@ export function getMetrics(dataset: Dataset): Metric[] {
 	}
 	// unique
     return Object.values(metric4id);
+}
+
+/** The metrics where each example sets the criteria, in name order */
+export function getExampleSpecificMetrics(dataset: Dataset): Metric[] {
+	return getMetrics(dataset).filter(isExampleSpecificMetric)
+		.sort((a, b) => (a.name || a.id).localeCompare(b.name || b.id));
 }
 
 

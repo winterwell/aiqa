@@ -39,6 +39,10 @@ function buildEsQuery_oneBit(bit: any): any {
       if (value === 'unset') {
         return { bool: { must_not: { exists: { field: key } } } };
       }
+      // Handle set (any value)
+      if (value === 'set') {
+        return { exists: { field: key } };
+      }
       
       // Check for comparison operators (>=, <=, >, <)
       if (typeof value === 'string') {

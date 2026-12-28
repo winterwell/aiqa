@@ -278,3 +278,34 @@ function organizeSpansIntoTree(spans: Span[], parent: Span): SpanTree | null {
     children: childSpans.map(childSpan => organizeSpansIntoTree(spans, childSpan)).filter((child): child is SpanTree => child !== null),
   };
 }
+
+function maybeParseJson(suspectedJsonString: unknown): any {
+	if (typeof suspectedJsonString !== 'string') return suspectedJsonString;
+	try {
+		return JSON.parse(suspectedJsonString);
+	} catch (error) {
+		return suspectedJsonString;
+	}
+}
+
+/** Input to show in Span Details: attributes.input, or gen_ai.input.messages when input is unset. */
+export function getDisplayInput(attrs: Record<string, unknown> | undefined): any {
+	if (!attrs) return undefined;
+	let input : any = attrs.input;
+	const genaiInputMessages = attrs['gen_ai.input.messages'];
+	if (genaiInputMessages && ! input?.messages) {
+		const messages = maybeParseJson(genaiInputMessages);
+		input = Object.assign({}, input, {messages});
+	} 
+	return input;
+}
+
+export function getDisplayOutput(attrs: Record<string, unknown> | undefined): unknown {
+	if (!attrs) return undefined;
+	let output : any = attrs.output;
+	if (attrs['gen_ai.output.messages'] && ! output?.messages) {
+		const messages = maybeParseJson(attrs['gen_ai.output.messages']);
+		output = Object.assign({}, output, {messages});
+	}
+	return output;
+}

@@ -1,15 +1,17 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
-import { Button, FormGroup, Input, Label, Row, Col } from 'reactstrap';
-import { createExampleFromSpans, createDataset, listDatasets, getExperiment } from '../api';
+import { useQuery } from '@tanstack/react-query';
+import { Row, Col } from 'reactstrap';
+import { listDatasets, getExperiment } from '../api';
 import { Span } from '../common/types';
 import { getSpanId, getTraceId, getParentSpanId } from '../common/types/Span.js';
-import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime } from '../utils/span-utils';
+import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, getDisplayInput, getDisplayOutput } from '../utils/span-utils';
 import { useToast } from '../utils/toast';
 import LoadingSpinner from '../components/generic/LoadingSpinner';
 import TraceDetailsPageHeader from '../components/TraceDetailsPageHeader';
-import TraceDetailsContent from '../components/TraceDetailsContent';
+import TraceDetailsContent, { SpanDetailsProps } from '../components/TraceDetailsContent';
+import FeedbackBanner from '../components/FeedbackBanner';
+import AddToDataset from '../components/AddToDataset';
 import JsonObjectViewer from '../components/generic/JsonObjectViewer';
 import TextWithStructureViewer from '../components/generic/TextWithStructureViewer';
 import { useSpanData, useConversationTraceIds } from '../hooks/useSpanData';
@@ -206,6 +208,9 @@ const TraceDetailsPage: React.FC = () => {
       : null;
   }, [traceSpans, initialTraceIds]);
   
+  // The server copies feedback onto the root span. For a conversation, this is the first trace with feedback.
+  const spanWithFeedback = traceSpans.find(span => span.feedback);
+
   // Track if we're processing spans (data loaded but tree not ready)
   const isProcessingSpans = traceSpans !== undefined && spanTree === null;
   
@@ -306,6 +311,7 @@ const TraceDetailsPage: React.FC = () => {
         isExpanding={conversationTraceIdsQuery.isLoading || conversationTraceIdsQuery.isFetching}
         onExpandToConversation={handleExpandToConversation}
       />
+      {spanWithFeedback && <FeedbackBanner rootSpan={spanWithFeedback} onSelectSpan={handleSelectSpan} />}
       <TraceDetailsContent
         spanTree={spanTree}
         traceSpans={traceSpans}
@@ -389,37 +395,6 @@ function FullJson({ json }: { json: any }) {
 	  )
 }
 
-function maybeParseJson(suspectedJsonString: unknown): any {
-	if (typeof suspectedJsonString !== 'string') return suspectedJsonString;
-	try {
-		return JSON.parse(suspectedJsonString);
-	} catch (error) {
-		return suspectedJsonString;
-	}
-}
-
-/** Input to show in Span Details: attributes.input, or gen_ai.input.messages when input is unset. */
-function getDisplayInput(attrs: Record<string, unknown> | undefined): any {
-	if (!attrs) return undefined;
-	let input : any = attrs.input;
-	const genaiInputMessages = attrs['gen_ai.input.messages'];
-	if (genaiInputMessages && ! input?.messages) {
-		const messages = maybeParseJson(genaiInputMessages);
-		input = Object.assign({}, input, {messages});
-	} 
-	return input;
-}
-
-function getDisplayOutput(attrs: Record<string, unknown> | undefined): unknown {
-	if (!attrs) return undefined;
-	let output : any = attrs.output;
-	if (attrs['gen_ai.output.messages'] && ! output?.messages) {
-		const messages = maybeParseJson(attrs['gen_ai.output.messages']);
-		output = Object.assign({}, output, {messages});
-	}
-	return output;
-}
-
 /** Display string for span error: status.message when status is ERROR, or exception info from attributes. */
 function getDisplayError(span: Span): string | undefined {
 	const spanAny = span as any;
@@ -437,7 +412,7 @@ function getDisplayError(span: Span): string | undefined {
 	return undefined;
 }
 
-function SpanDetails({ span, organisationId, datasets }: { span: Span; organisationId?: string; datasets?: any[] }) {
+function SpanDetails({ span, traceSpans, organisationId, datasets }: SpanDetailsProps) {
 	const spanId = getSpanId(span);
 	const spanAny = span as any;
 	const attrs = spanAny.attributes;
@@ -449,70 +424,6 @@ function SpanDetails({ span, organisationId, datasets }: { span: Span; organisat
 	const descendants = span.stats?.descendants || 0;
 	const cost = span.stats?.cost || 0;
 	const timeToFirstOutputTokenSeconds = span.stats?.timeToFirstOutputToken ?? null;
-	const { showToast } = useToast();
-	const queryClient = useQueryClient();
-	const [selectedDatasetId, setSelectedDatasetId] = useState<string>('');
-
-	// Shared function to add span to a dataset (DRY)
-	const addSpanToDataset = useCallback(async (datasetId: string) => {
-		if (!organisationId) {
-			throw new Error('Organisation ID is required');
-		}
-		return createExampleFromSpans({
-			organisationId,
-			datasetId,
-			spans: [span],
-		});
-	}, [organisationId, span]);
-
-	const addToDatasetMutation = useMutation({
-		mutationFn: addSpanToDataset,
-		onSuccess: () => {
-			showToast('Span added to dataset successfully!', 'success');
-			queryClient.invalidateQueries({ queryKey: ['examples'] });
-			queryClient.invalidateQueries({ queryKey: ['table-data'] });
-			queryClient.invalidateQueries({ queryKey: ['datasets', organisationId] });
-			setSelectedDatasetId('');
-		},
-		onError: (error: Error) => {
-			showToast(`Failed to add span to dataset: ${error.message}`, 'error');
-		},
-	});
-
-	// Mutation to create a new dataset and add the span to it
-	const createDatasetAndAddMutation = useMutation({
-		mutationFn: async () => {
-			if (!organisationId) {
-				throw new Error('Organisation ID is required');
-			}
-			// Create the dataset first
-			const newDataset = await createDataset({
-				organisation: organisationId,
-				name: 'Dataset 1',
-			});
-			// Then add the span to the newly created dataset
-			await addSpanToDataset(newDataset.id);
-			return newDataset;
-		},
-		onSuccess: () => {
-			showToast('Dataset created and span added successfully!', 'success');
-			queryClient.invalidateQueries({ queryKey: ['examples'] });
-			queryClient.invalidateQueries({ queryKey: ['table-data'] });
-			queryClient.invalidateQueries({ queryKey: ['datasets', organisationId] });
-		},
-		onError: (error: Error) => {
-			showToast(`Failed to create dataset and add span: ${error.message}`, 'error');
-		},
-	});
-
-	const handleAddToDataset = () => {
-		if (!selectedDatasetId) {
-			showToast('Please select a dataset', 'error');
-			return;
-		}
-		addToDatasetMutation.mutate(selectedDatasetId);
-	};
-
 	const experimentId = span.attributes?.['aiqa.experiment'] as string;
 	const {data:experiment} = useQuery({
 		queryKey: ['experiment', experimentId],
@@ -543,57 +454,8 @@ function SpanDetails({ span, organisationId, datasets }: { span: Span; organisat
 				</Col>
 			</Row>
 			
-			{organisationId && Array.isArray(datasets) && (/* TODO refactor into function AddToDataset(). Check for existing dataset (span.example if made by an experiment or query example). */
-				<div style={{ marginTop: '15px', marginBottom: '15px', padding: '10px', backgroundColor: '#fff', border: '1px solid #ddd', borderRadius: '4px' }}>
-					{datasets.length === 0 ? (
-						<Button
-							color="primary"
-							onClick={() => createDatasetAndAddMutation.mutate()}
-							disabled={createDatasetAndAddMutation.isPending || addToDatasetMutation.isPending}
-						>
-							{createDatasetAndAddMutation.isPending || addToDatasetMutation.isPending ? 'Creating...' : 'Add to a New Dataset'}
-						</Button>
-					) : datasets.length === 1 ? (
-						<Button
-							color="primary"
-							onClick={() => {
-								if (datasets[0].id) {
-									addToDatasetMutation.mutate(datasets[0].id);
-								}
-							}}
-							disabled={addToDatasetMutation.isPending || createDatasetAndAddMutation.isPending}
-						>
-							{addToDatasetMutation.isPending ? 'Adding...' : `Add to Dataset: ${datasets[0].name || datasets[0].id}`}
-						</Button>
-					) : (
-						<FormGroup>
-							<Label for="datasetSelect">Add to Dataset</Label>
-							<div style={{ display: 'flex', gap: '10px', alignItems: 'flex-end' }}>
-								<Input
-									type="select"
-									id="datasetSelect"
-									value={selectedDatasetId}
-									onChange={(e) => setSelectedDatasetId(e.target.value)}
-									style={{ flex: 1 }}
-								>
-									<option value="">Select a dataset...</option>
-									{datasets.map((dataset) => (
-										<option key={dataset.id} value={dataset.id}>
-											{dataset.name || dataset.id}
-										</option>
-									))}
-								</Input>
-								<Button
-									color="primary"
-									onClick={handleAddToDataset}
-									disabled={!selectedDatasetId || addToDatasetMutation.isPending || createDatasetAndAddMutation.isPending}
-								>
-									{addToDatasetMutation.isPending ? 'Adding...' : 'Add to Dataset'}
-								</Button>
-							</div>
-						</FormGroup>
-					)}
-				</div>
+			{organisationId && Array.isArray(datasets) && (
+				<AddToDataset key={spanId} span={span} traceSpans={traceSpans} organisationId={organisationId} datasets={datasets} />
 			)}
 
 			{input && (

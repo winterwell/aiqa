@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import Metric from '../common/types/Metric';
 import PropInput from './generic/PropInput';
 import {useRerender} from 'rerenderer';
-import { getDefaultLLMPrompt } from '../common/llmPromptTemplate';
+import LinesInput from './generic/LinesInput';
 import { listModels } from '../api';
 import Model from '../common/types/Model';
 import Example from '../common/types/Example';
@@ -28,7 +28,7 @@ const MetricModal: React.FC<MetricModalProps> = ({
   organisationId,
   example,
 }) => {
-  const [metric, setMetric] = useState<Partial<Metric>>(initialMetric || {});
+  const [metric, setMetric] = useState<Partial<Metric>>({});
   const [showAdvanced, setShowAdvanced] = useState<boolean>(!example);
   const {rerender} = useRerender();
 
@@ -41,14 +41,15 @@ const MetricModal: React.FC<MetricModalProps> = ({
 
   // Reset metric state when modal opens or initialMetric changes
   useEffect(() => {
+    // copy, as the inputs edit it in place. Blank when closed, so a cancelled edit does not show on re-opening.
+    setMetric(isOpen && initialMetric ? structuredClone(initialMetric) : {});
     if (isOpen) {
-      setMetric(initialMetric || {});
       setShowAdvanced(!example);
     }
   }, [isOpen, initialMetric, example]);
 
   const handleTypeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const type = e.target.value as 'javascript' | 'llm' | 'number';
+    const type = e.target.value as Metric['type'];
     metric.type = type;
     metric.unit = 'fraction';
     rerender();
@@ -77,6 +78,7 @@ const MetricModal: React.FC<MetricModalProps> = ({
     onSave(metric);
   };
 
+  const isContains = metric.type === 'contains' || metric.type === 'not_contains';
   const fullControls = !example || showAdvanced;
 
   return (
@@ -132,7 +134,7 @@ const MetricModal: React.FC<MetricModalProps> = ({
                   item={metric}
                   prop="type"
                   type="select"
-                  options={['javascript', 'llm', 'number']}
+                  options={['llm', 'contains', 'not_contains', 'javascript', 'number']}
                   onChange={handleTypeChange}
                   readOnly={!!example}
                 />
@@ -189,8 +191,29 @@ const MetricModal: React.FC<MetricModalProps> = ({
               )}
               </>/* end: if llm */
           )}
+          {isContains && (metric.specific && !example
+            ? <p>The values should be set per-example.</p>
+            : <LinesInput
+                id="metric-value"
+                label={metric.type === 'contains' ? 'The output must contain' : 'The output must not contain'}
+                initialValue={metric.value}
+                onChange={(value) => { metric.value = value; rerender(); }}
+              />
+          )}
           {fullControls && (
             <>
+              {isContains && (
+                <FormGroup>
+                  <PropInput
+                    label="Field"
+                    item={metric}
+                    prop="field"
+                    type="text"
+                    placeholder="e.g. tags, or analysis.tags. Blank = the whole output"
+                    onChange={rerender}
+                  />
+                </FormGroup>
+              )}
               {metric.type === 'javascript' && (
                 <FormGroup>
                   <PropInput

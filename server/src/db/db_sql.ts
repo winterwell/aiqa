@@ -19,6 +19,8 @@ import Report from '../common/types/Report.js';
 import SearchQuery from '../common/SearchQuery.js';
 import { loadSchema, generatePostgresTable, getTypeDefinition, toSnakeCase } from '../common/utils/schema-loader.js';
 import { searchQueryToSqlWhereClause } from './sql_query.js';
+import { DEFAULT_DATASET_METRICS } from '../common/defaultSystemMetrics.js';
+import { asArray } from '../common/utils/miscutils.js';
 
 let pool: Pool | null = null;
 
@@ -82,6 +84,7 @@ export function initPool(connectionString?: string): void {
 		max: 20,
 		idleTimeoutMillis: 30000,
 		connectionTimeoutMillis: 10000, // Increased from 2000ms to 10000ms (10 seconds)
+		allowExitOnIdle: true, // idle connections don't keep a finished script or test alive
 	};
 
 	if (connectionString) {
@@ -842,12 +845,16 @@ export async function getOrganisationsForUser(userId: string, searchQuery?: Sear
 	return result.rows.map(transformOrganisation);
 }
 
-// Helper function to transform Dataset (snake_case columns -> camelCase, parse JSON)
-function transformDataset(row: any): Dataset {
+/** Helper function to transform Dataset (snake_case columns -> camelCase, parse JSON).
+ * Metrics never set => the defaults. An empty list is a user's choice to have none
+ * (NB: pg writes [] into a JSONB column as {}, which asArray converts back).
+ */
+export function transformDataset(row: any): Dataset {
 	const { input_schema: _i, output_schema: _o, ...rest } = row;
+	const metrics = typeof row.metrics === 'string' ? JSON.parse(row.metrics) : row.metrics;
 	return {
 		...rest,
-		metrics: row.metrics ? (typeof row.metrics === 'string' ? JSON.parse(row.metrics) : row.metrics) : undefined,
+		metrics: metrics ? asArray(metrics) : DEFAULT_DATASET_METRICS,
 	};
 }
 

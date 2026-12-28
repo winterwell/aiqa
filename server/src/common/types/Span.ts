@@ -77,6 +77,8 @@ export default interface Span extends Omit<ReadableSpan, 'startTime' | 'endTime'
   stats?: SpanStats;
   /** Root spans only: summary of the latest feedback span in the trace. Set by the server. */
   feedback?: Feedback;
+  /** User-set tags, e.g. "reviewed" once a trace with feedback has been looked at */
+  tags?: string[];
   /**
    * Track child stats for non-leaf spans to avoid double-counting.
    */

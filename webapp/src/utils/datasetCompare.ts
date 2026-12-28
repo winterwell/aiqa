@@ -29,6 +29,7 @@ export function normalizeMetricForCompare(m: Metric): Record<string, unknown> {
     promptCriteria,
     code,
     value,
+    field,
     parameters,
   } = m;
   return {
@@ -43,6 +44,7 @@ export function normalizeMetricForCompare(m: Metric): Record<string, unknown> {
     promptCriteria: promptCriteria ?? null,
     code: code ?? null,
     value: value ?? null,
+    field: field ?? null,
     parameters: parameters ?? null,
   };
 }

@@ -5,18 +5,18 @@ import { useQuery } from '@tanstack/react-query';
 import { Row, Col, Card, CardHeader, CardBody, Collapse, Button } from 'reactstrap';
 import { getDataset, listAllExamplesInDataset } from '../api';
 import type { Dataset, Example } from '../common/types';
-import Metric, { isExampleSpecificMetric } from '../common/types/Metric';
+import type Metric from '../common/types/Metric';
 import LinkId from '../components/LinkId';
 import Page from '../components/generic/Page';
 import Spinner from '../components/generic/Spinner';
 import TableUsingAPI, { ExtendedColumnDef } from '../components/generic/TableUsingAPI';
+import { getExampleSpecificMetrics } from '../utils/metric-utils';
 import { asArray, truncate } from '../common/utils/miscutils';
-import { SPECIFIC_METRIC } from '../common/defaultSystemMetrics';
 import {
   getExampleInput,
   getTruncatedDisplayString,
   getFirstSpan,
-  getExampleSpecificMetricText,
+  getExampleMetricText,
 } from '../utils/example-utils';
 import { compareDatasetMetrics } from '../utils/datasetCompare';
 import { MIN_PAIR_SIMILARITY, type SemanticExampleHit } from '../utils/similarity';
@@ -49,24 +49,8 @@ function exampleDisplayName(example: Example): string | undefined {
 }
 
 function mergedExampleSpecificMetrics(datasetA: Dataset, datasetB: Dataset): Metric[] {
-  const a = (asArray(datasetA.metrics) as Metric[]).filter(isExampleSpecificMetric);
-  const b = (asArray(datasetB.metrics) as Metric[]).filter(isExampleSpecificMetric);
-  const byId = new Map<string, Metric>();
-  for (const m of [...a, ...b]) {
-    if (!byId.has(m.id)) byId.set(m.id, m);
-  }
-  if (![...byId.values()].find((m) => m.id === SPECIFIC_METRIC.id)) {
-    byId.set(SPECIFIC_METRIC.id, SPECIFIC_METRIC);
-  }
-  return [...byId.values()].sort((x, y) => String(x.name || x.id).localeCompare(String(y.name || y.id)));
-}
-
-function exampleSpecificMetricsForOneDataset(dataset: Dataset): Metric[] {
-  const esms = (asArray(dataset.metrics) as Metric[]).filter(isExampleSpecificMetric);
-  if (!esms.find((m) => m.id === SPECIFIC_METRIC.id)) {
-    esms.push(SPECIFIC_METRIC);
-  }
-  return esms.sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
+  const metrics = [...asArray(datasetA.metrics), ...asArray(datasetB.metrics)] as Metric[];
+  return getExampleSpecificMetrics({ ...datasetA, metrics });
 }
 
 function tagBadges(tags?: string[]) {
@@ -226,13 +210,13 @@ function buildExamplePairColumns(
         id: `specific-${m.id}`,
         header: m.name || m.id,
         csvValue: (row) => {
-          const ta = getExampleSpecificMetricText(row.exampleA, m.id);
-          const tb = getExampleSpecificMetricText(row.exampleB, m.id);
+          const ta = getExampleMetricText(row.exampleA, m);
+          const tb = getExampleMetricText(row.exampleB, m);
           return [ta, tb].filter(Boolean).join(' | ');
         },
         cell: ({ row }) => {
-          const ta = getExampleSpecificMetricText(row.original.exampleA, m.id);
-          const tb = getExampleSpecificMetricText(row.original.exampleB, m.id);
+          const ta = getExampleMetricText(row.original.exampleA, m);
+          const tb = getExampleMetricText(row.original.exampleB, m);
           if (!ta && !tb) return <span className="text-muted">—</span>;
           const sa = getTruncatedDisplayString(ta, 100);
           const sb = getTruncatedDisplayString(tb, 100);
@@ -324,7 +308,7 @@ function buildSemanticPairColumns(
 }
 
 function buildExampleSoloColumns(organisationId: string, dataset: Dataset, label: string): ExtendedColumnDef<Example>[] {
-  const specificMetrics = exampleSpecificMetricsForOneDataset(dataset);
+  const specificMetrics = getExampleSpecificMetrics(dataset);
   const idHeader = `ID (${label})`;
 
   return [
@@ -365,9 +349,9 @@ function buildExampleSoloColumns(organisationId: string, dataset: Dataset, label
       (m): ExtendedColumnDef<Example> => ({
         id: `specific-${m.id}`,
         header: m.name || m.id,
-        csvValue: (row) => getExampleSpecificMetricText(row, m.id),
+        csvValue: (row) => getExampleMetricText(row, m),
         cell: ({ row }) => {
-          const text = getExampleSpecificMetricText(row.original, m.id);
+          const text = getExampleMetricText(row.original, m);
           if (!text) return <span className="text-muted">—</span>;
           return (
             <span className="small" title={text}>
