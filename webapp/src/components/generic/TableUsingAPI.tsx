@@ -230,7 +230,12 @@ export interface TableUsingAPIProps<T> {
    * Prefix used for the CSV export filename.
    */
   csvFilenamePrefix?: string;
+  /** Shown if there are no rows */
+  emptyMessage?: React.ReactNode;
 }
+
+/** Used until data loads. A constant, as a new [] per render would re-run the effects on `hits`, which can loop via onFilteredRowsChange. */
+const NO_HITS: never[] = [];
 
 function TableUsingAPI<T extends Record<string, any>>({
 	data,
@@ -254,6 +259,7 @@ function TableUsingAPI<T extends Record<string, any>>({
   freezeRows = 0,
   freezeColumns = 0,
   csvFilenamePrefix = 'table-export',
+  emptyMessage = 'No data found.',
 }: TableUsingAPIProps<T>) {
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
@@ -312,7 +318,7 @@ function TableUsingAPI<T extends Record<string, any>>({
   useEffect(() => {
     if (loadedData) onDataLoaded?.(loadedData);
   }, [loadedData, onDataLoaded]);
-  const hits = loadedData?.hits || [];
+  const hits = loadedData?.hits || NO_HITS;
   const total = loadedData?.total || 0;
   const offset = loadedData?.offset || 0;
   const limit = loadedData?.limit || pageSize;
@@ -492,10 +498,11 @@ function TableUsingAPI<T extends Record<string, any>>({
     cb(selectedRowIds, selectedRows);
   }, [rowSelection, enableRowSelection]);
 
-  // Notify parent when filtered (and sorted) rows change, so dashboard can show stats for visible rows only
+  // Notify parent when filtered (and sorted) rows change, so dashboard can show stats for visible rows only.
+  // Not while loading, so the dashboard keeps its last rows until there are new ones.
   useEffect(() => {
     const cb = onFilteredRowsChangeRef.current;
-    if (!enableInMemoryFiltering || !cb) return;
+    if (!enableInMemoryFiltering || !cb || !loadedData) return;
     const rows = tableRef.current!.getRowModel().rows.map((r) => r.original);
     cb(rows);
   }, [hits, columnFilters, globalFilter, sorting, enableInMemoryFiltering]);
@@ -634,7 +641,7 @@ function TableUsingAPI<T extends Record<string, any>>({
         )}
 
         {totalRows === 0 ? (
-          <p className="text-muted">No data found.</p>
+          <p className="text-muted">{emptyMessage}</p>
         ) : (
           <>
             <p className="text-muted">

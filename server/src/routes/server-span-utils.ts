@@ -1,5 +1,5 @@
 
-import Span, { getSpanId, SpanStats } from '../common/types/Span.js';
+import Span, { getSpanId, getTotalTokens, SpanStats } from '../common/types/Span.js';
 import SearchQuery from '../common/SearchQuery.js';
 import { searchSpans, updateSpan } from '../db/db_es.js';
 import {
@@ -75,12 +75,14 @@ function hasErrorStatus(span: Span): boolean {
 export function getSpanStatsFromAttributes(span: Span): SpanStats {
   const attrs = span.attributes || {};
   const errors = hasErrorStatus(span) ? 1 : 0;
+  const inputTokens = toNumber(attrs[GEN_AI_USAGE_INPUT_TOKENS]);
+  const outputTokens = toNumber(attrs[GEN_AI_USAGE_OUTPUT_TOKENS]);
   return {
-    inputTokens: toNumber(attrs[GEN_AI_USAGE_INPUT_TOKENS]),
-    outputTokens: toNumber(attrs[GEN_AI_USAGE_OUTPUT_TOKENS]),
+    inputTokens,
+    outputTokens,
     cachedInputTokens: toNumber(attrs[GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS]),
     cacheCreationTokens: toNumber(attrs[GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS]),
-    totalTokens: toNumber(attrs[GEN_AI_USAGE_TOTAL_TOKENS]),
+    totalTokens: getTotalTokens({ inputTokens, outputTokens, totalTokens: toNumber(attrs[GEN_AI_USAGE_TOTAL_TOKENS]) }),
     cost: toNumber(attrs[GEN_AI_COST_USD]),
     timeToFirstOutputToken: toNumber(attrs[GEN_AI_SERVER_TIME_TO_FIRST_OUTPUT_TOKEN]),
     errors,

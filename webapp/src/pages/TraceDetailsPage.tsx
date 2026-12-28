@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Row, Col } from 'reactstrap';
 import { listDatasets, getExperiment } from '../api';
 import { Span } from '../common/types';
-import { getSpanId, getTraceId, getParentSpanId } from '../common/types/Span.js';
+import { getSpanId, getTraceId, getParentSpanId, getTotalTokens } from '../common/types/Span.js';
 import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, getDisplayInput, getDisplayOutput } from '../utils/span-utils';
 import { useToast } from '../utils/toast';
 import LoadingSpinner from '../components/generic/LoadingSpinner';
@@ -420,7 +420,7 @@ function SpanDetails({ span, traceSpans, organisationId, datasets }: SpanDetails
 	const output = getDisplayOutput(attrs);
 	const error = getDisplayError(span);
 	const durationMs = getDurationMs(span);
-	const tokenCount = span.stats?.totalTokens || 0;
+	const tokenCount = getTotalTokens(span.stats) || 0;
 	const descendants = span.stats?.descendants || 0;
 	const cost = span.stats?.cost || 0;
 	const timeToFirstOutputTokenSeconds = span.stats?.timeToFirstOutputToken ?? null;

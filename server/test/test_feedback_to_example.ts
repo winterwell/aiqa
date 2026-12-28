@@ -76,11 +76,19 @@ tap.test('feedback which arrives before its root span still reaches the root', a
   t.equal((await sendSpan(trace, root, { input: 'hi' })).status, 200);
   const stored = await getSpan(root, organisation);
   t.match(stored?.feedback, { value: -1, explanation: 'Not a claim', span: feedback });
-  const queue = await call('GET', `/span?q=${encodeURIComponent('feedback:negative AND -tags:reviewed')}`);
+  // As TO_REVIEW_QUERY in the webapp
+  const toReview = `/span?q=${encodeURIComponent('((feedback.value:>0 OR feedback.value:<0) AND -tags:reviewed) AND parent:unset')}`;
+  const queue = await call('GET', toReview);
   t.same(queue.json.hits.map((s: any) => s.id), [root], 'in the review queue');
+  const goodTrace = hex(32), goodRoot = hex(16);
+  await sendSpan(goodTrace, goodRoot, { input: 'hi' });
+  await sendSpan(goodTrace, hex(16), { 'gen_ai.evaluation.name': 'user_feedback', 'gen_ai.evaluation.score.value': 1 }, goodRoot);
+  await sendSpan(hex(32), hex(16), { input: 'no feedback' });
+  const both = await call('GET', toReview);
+  t.same(both.json.hits.map((s: any) => s.id).sort(), [root, goodRoot].sort(), 'positive and negative feedback are in the queue');
   await call('PUT', `/span/${root}`, { tags: ['reviewed'] });
-  const after = await call('GET', `/span?q=${encodeURIComponent('feedback:negative AND -tags:reviewed')}`);
-  t.same(after.json.hits, [], 'reviewed: out of the queue');
+  const after = await call('GET', toReview);
+  t.same(after.json.hits.map((s: any) => s.id), [goodRoot], 'reviewed: out of the queue');
 });
 
 tap.test('example with dataset metrics → scores', async (t) => {

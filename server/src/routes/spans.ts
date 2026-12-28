@@ -4,7 +4,7 @@ import { updateExperiment } from '../db/db_sql.js';
 import { authenticate, AuthenticatedRequest, checkAccess } from '../server_auth.js';
 import { checkAccessDeveloperOrAdmin } from './route_helpers.js';
 import SearchQuery from '../common/SearchQuery.js';
-import Span, { getSpanId, getTraceId, getFeedbackType } from '../common/types/Span.js';
+import Span, { getSpanId, getTraceId, getFeedbackType, getTotalTokens } from '../common/types/Span.js';
 import { addTokenCost } from '../token_cost.js';
 import { checkRateLimit, recordSpanPosting } from '../rate_limit.js';
 import { getExperiment, getOrganisation, getOrganisationAccountByOrganisation, recordRateLimitHit } from '../db/db_sql.js';
@@ -606,7 +606,7 @@ export async function registerSpanRoutes(fastify: FastifyInstance): Promise<void
         
         traceSpans.forEach(span => {
           const stats = span.stats || {};
-          const tokens = stats.totalTokens;
+          const tokens = getTotalTokens(stats);
           const cost = stats.cost;
 
           if (typeof tokens === 'number' && tokens > 0) {

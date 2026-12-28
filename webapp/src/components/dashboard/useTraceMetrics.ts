@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Span } from '../../common/types';
-import { getTraceId } from '../../common/types/Span.js';
+import { getTotalTokens, getTraceId } from '../../common/types/Span.js';
 import { getStartTime, getDurationMs, isRootSpan, organizeSpansByTraceId } from '../../utils/span-utils';
 
 const MIN_DURATION_MS = 200;
@@ -61,7 +61,7 @@ export function useTraceMetrics(
       let traceCostTotal = 0;
       
       for (const tree of trees) {
-        traceTokensTotal += tree.span.stats?.totalTokens || 0;
+        traceTokensTotal += getTotalTokens(tree.span.stats) || 0;
         traceCostTotal += tree.span.stats?.cost || 0;
       }
       
@@ -166,7 +166,7 @@ export function useTokensHistogramData(spans: Span[]): TokensHistogramDataPoint[
     traceTrees.forEach((trees) => {
       let traceTokensTotal = 0;
       for (const tree of trees) {
-        traceTokensTotal += tree.span.stats?.totalTokens || 0;
+        traceTokensTotal += getTotalTokens(tree.span.stats) || 0;
       }
       
       if (traceTokensTotal > 0) {
@@ -216,7 +216,7 @@ export function useTimeseriesData(
       .map(span => {
         const startTime = getStartTime(span);
         const duration = getDurationMs(span);
-        const tokens = span.stats?.totalTokens || 0;
+        const tokens = getTotalTokens(span.stats) || 0;
         const cost = span.stats?.cost || 0;
         const traceId = getTraceId(span);
         const feedback = traceId ? feedbackMap.get(traceId) : null;
@@ -269,7 +269,7 @@ export function useTokensTimeseriesData(
         // Calculate total tokens for this trace (without double-counting)
         let traceTokensTotal = 0;
         for (const tree of trees) {
-          traceTokensTotal += tree.span.stats?.totalTokens || 0;
+          traceTokensTotal += getTotalTokens(tree.span.stats) || 0;
         }
 
         if (traceTokensTotal > 0) {

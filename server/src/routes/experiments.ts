@@ -14,6 +14,7 @@ import SearchQuery from '../common/SearchQuery.js';
 import { scoreMetric } from '../scoring.js';
 import { getSpanStatsFromAttributes } from './server-span-utils.js';
 import { GEN_AI_USAGE_TOTAL_TOKENS, GEN_AI_COST_USD } from '../common/constants_otel.js';
+import { getTotalTokens } from '../common/types/Span.js';
 import { TIME_TO_FIRST_TOKEN_METRIC_ID } from '../common/defaultSystemMetrics.js';
 import { recalculateSummaryResults, updateSummaryResults } from '../experiments/summary.js';
 import { getMetricKey, getMetricsForExample } from '../common/example-metrics.js';
@@ -229,8 +230,9 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
 
           // Add token count and cost as system metrics (using IDs from defaultSystemMetrics.ts)
           // 0 can be valid (e.g. a cached response)
-          if (tokenUsage.totalTokens >= 0) {
-            scores[GEN_AI_USAGE_TOTAL_TOKENS] = tokenUsage.totalTokens;
+          const totalTokens = getTotalTokens(tokenUsage);
+          if (totalTokens >= 0) {
+            scores[GEN_AI_USAGE_TOTAL_TOKENS] = totalTokens;
           }
           if (tokenUsage.cost >= 0) {
             scores[GEN_AI_COST_USD] = tokenUsage.cost;

@@ -63,7 +63,7 @@ In creating an Example from a trace, the UI should make it easy to find and sele
 
 Review queue
 
-- The traces list has a "To review" filter: `feedback:negative AND -tags:reviewed`. Opening a trace from there goes to the feedback span.
+- The traces list has a "To review" filter, for both positive and negative feedback: `(feedback.value:>0 OR feedback.value:<0) AND -tags:reviewed`. Opening a trace from there goes to the feedback span.
 - A trace with feedback shows it at the top of the page, with "Mark reviewed" (sets the tag `reviewed` on the root span).
 
 Add to Dataset

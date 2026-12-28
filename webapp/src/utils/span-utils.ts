@@ -1,5 +1,5 @@
 import { Span } from "../common/types";
-import { getSpanId, getTraceId, getParentSpanId } from "../common/types/Span";
+import { getSpanId, getTraceId, getParentSpanId, getTotalTokens } from "../common/types/Span";
 import type Metric from "../common/types/Metric";
 import {
 	DURATION_METRIC_ID,
@@ -160,7 +160,7 @@ export function getSpanMetricValue(span: Span, metric: Metric): number | null {
 		case DURATION_METRIC_ID:
 			return getDurationMs(span) ?? stats.duration ?? null;
 		case TOTAL_TOKENS_METRIC_ID:
-			return stats.totalTokens ?? null;
+			return getTotalTokens(stats) ?? null;
 		case COST_METRIC_ID:
 			return stats.cost ?? null;
 		case TIME_TO_FIRST_TOKEN_METRIC_ID:

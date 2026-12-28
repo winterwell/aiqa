@@ -1,11 +1,11 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Container, Row, Col, FormGroup, Label, Input, Form, Button, ButtonGroup, Alert } from 'reactstrap';
 import { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { searchSpans, deleteSpans, getOrganisationAccountUsage } from '../api';
 import { Span } from '../common/types';
-import { getSpanId, getTraceId, getFeedbackType } from '../common/types/Span.js';
+import { getSpanId, getTraceId, getFeedbackType, getTotalTokens } from '../common/types/Span.js';
 import { propFromString, setPropInString } from '../common/SearchQuery';
 import TableUsingAPI, { PageableData } from '../components/generic/TableUsingAPI';
 import TracesListDashboard from '../components/TracesListDashboard';
@@ -203,7 +203,7 @@ const TracesListPage: React.FC = () => {
     // TODO get sort from table sort state
     const sort = undefined;
 
-    const result = await searchSpans({
+    return searchSpans({
       organisationId: organisationId!,
       query: combinedQuery,
       sort,
@@ -213,16 +213,17 @@ const TracesListPage: React.FC = () => {
       fields: REQUIRED_ATTRIBUTES,
       exclude: 'attributes.input,attributes.output',
     });
+  };
 
+  // Not done in loadData, as that is skipped when the table shows cached results
+  const handleDataLoaded = useCallback((data: PageableData<Span>) => {
     const enrichedMap = new Map<string, Span>();
-    (result.hits || []).forEach(span => {
+    (data.hits || []).forEach(span => {
       const traceId = getTraceId(span);
       if (traceId) enrichedMap.set(traceId, span);
     });
     setEnrichedSpans(enrichedMap);
-
-    return result;
-  };
+  }, []);
 
   // Feedback per trace, from the root span's feedback summary
   const feedbackMap: FeedbackMap = useMemo(() => {
@@ -340,12 +341,10 @@ const TracesListPage: React.FC = () => {
         id: 'totalTokens',
         header: 'Tokens',
         accessorFn: (row) => {
-          const tokenCount = row.stats?.totalTokens;
-          return tokenCount !== null ? tokenCount : null;
+          return getTotalTokens(row.stats);
         },
         cell: ({ row }) => {
-          const tokenCount = row.original.stats?.totalTokens;
-          return <span>{tokenCount !== null ? prettyNumber(tokenCount) : 'N/A'}</span>;
+          return <span>{prettyNumber(getTotalTokens(row.original.stats))}</span>;
         },
         enableSorting: true,
         enableColumnFilter: false,
@@ -591,13 +590,8 @@ const TracesListPage: React.FC = () => {
     setSearchInput(searchQuery);
   }, [searchQuery]);
 
-  // Reset dashboard to "all spans" when date/search changes so it stays in sync after refetch
-  useEffect(() => {
-    setFilteredSpansForDashboard(null);
-  }, [organisationId, searchQuery, dateFilterType, sinceParam, untilParam]);
-
   return (
-    <Page header="Traces">
+    <Page fluid header="Traces">
       {hasRateLimitHits && (
         <Alert color="warning" className="mt-3 mb-0">
           Traces were rate-limited <strong>{usage!.rateLimitHitsLast7d ?? 0}</strong> time{(usage!.rateLimitHitsLast7d ?? 0) !== 1 ? 's' : ''} in the last week, <strong>{usage!.rateLimitHitsLast24h ?? 0}</strong> time{(usage!.rateLimitHitsLast24h ?? 0) !== 1 ? 's' : ''} in the last day. Check your <Link to={`/organisation/${organisationId}/account`} className="alert-link">account</Link> for limits and usage.
@@ -671,12 +665,6 @@ const TracesListPage: React.FC = () => {
         </Col>
       </Row> */}
 
-      <ButtonGroup size="sm" className="mt-3">
-        <Button outline={!!searchQuery} color="primary" onClick={() => setSearch('')}>All</Button>
-        <Button outline={!isReviewQueue} color="primary" onClick={() => setSearch(TO_REVIEW_QUERY)}
-          title="Traces with negative feedback, which are not marked as reviewed">👎 To review</Button>
-      </ButtonGroup>
-
       {enrichedSpans.size > 0 && (
         <Row className="mt-3">
           <Col>
@@ -690,8 +678,15 @@ const TracesListPage: React.FC = () => {
 
       <Row className="mt-3">
         <Col>
+          <ButtonGroup size="sm" className="mb-3">
+            <Button outline={!!searchQuery} color="primary" onClick={() => setSearch('')}>All</Button>
+            <Button outline={!isReviewQueue} color="primary" onClick={() => setSearch(TO_REVIEW_QUERY)}
+              title="Traces with 👍 or 👎 feedback, which are not marked as reviewed">To review</Button>
+          </ButtonGroup>
           <TableUsingAPI
             loadData={loadData}
+            onDataLoaded={handleDataLoaded}
+            emptyMessage={isReviewQueue ? 'Nothing to review. Traces with 👍 or 👎 feedback are listed here until you mark them as reviewed.' : undefined}
             showSearch={false}
             refetchInterval={30000} // 30 seconds
             columns={columns}
