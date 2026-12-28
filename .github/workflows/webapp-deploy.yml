@@ -2,6 +2,8 @@ name: Deploy Webapp
 
 on:
   push:
+    branches:
+      - main
     paths:
       - 'webapp/**'
       - '.github/workflows/webapp-deploy.yml'

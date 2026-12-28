@@ -4,7 +4,8 @@
 # Build stage - build the webapp
 FROM node:20-slim AS webapp-builder
 
-# RUN npm config set strict-ssl false
+# allow build on corporate managed laptop
+RUN npm config set strict-ssl false
 
 # Install system dependencies
 RUN apt-get update && apt-get install -y \
