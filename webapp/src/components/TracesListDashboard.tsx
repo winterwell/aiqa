@@ -11,7 +11,8 @@ import TokensTimeseriesChart from './dashboard/TokensTimeseriesChart';
 import CostTimeseriesChart from './dashboard/CostTimeseriesChart';
 import { useTraceMetrics, useHistogramData, useTokensHistogramData, useCostHistogramData, useTimeseriesData, useTokensTimeseriesData, useCostTimeseriesData } from './dashboard/useTraceMetrics';
 import { durationString, isRootSpan, getDurationMs, prettyNumber } from '../utils/span-utils';
-import { CHART_HEIGHT, CHART_WIDTH, FEEDBACK_ICONS } from './dashboard/chart-constants';
+import { CHART_HEIGHT, CHART_WIDTH } from './dashboard/chart-constants';
+import { FEEDBACK_ICONS } from '../utils/feedback-review';
 import DashboardStrip from './DashboardStrip';
 import WordcloudCard from './dashboard/WordcloudCard';
 

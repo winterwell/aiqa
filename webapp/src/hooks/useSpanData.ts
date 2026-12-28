@@ -3,9 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { searchSpans } from '../api';
 import { Span } from '../common/types';
 import { getTraceId } from '../common/types/Span.js';
+import { hasTraceInProgress } from '../utils/span-utils';
 
 const STALE_TIME = 5 * 60 * 1000; // 5 minutes
 const BATCH_SIZE = 10;
+/** How often to look for new spans in a trace which is still running */
+const IN_PROGRESS_REFETCH_MS = 10 * 1000;
 
 /**
  * Load spans for a single trace (lazy loading with caching).
@@ -63,7 +66,8 @@ async function createBatchLoader<T>(
     const spans = await queryClient.fetchQuery({
       queryKey: cacheKey,
       queryFn: () => batchQueryFn(batch, traceIdQuery),
-      staleTime: STALE_TIME,
+      // Do not reuse the spans of a trace which is still running
+      staleTime: query => hasTraceInProgress(query.state.data ?? []) ? 0 : STALE_TIME,
     });
     
     accumulator(resultMap, spans);
@@ -139,6 +143,8 @@ export function useSpansForTraces(
 ) {
   const queryClient = useQueryClient();
   
+  const isInProgress = (spansByTrace?: Map<string, Span[]>) => hasTraceInProgress([...(spansByTrace?.values() ?? [])].flat());
+
   return useQuery({
     queryKey: ['all-spans', organisationId, traceIds.sort().join(','), options?.fields, options?.exclude],
     queryFn: async () => {
@@ -175,7 +181,8 @@ export function useSpansForTraces(
       );
     },
     enabled: !!organisationId && traceIds.length > 0 && (options?.enabled !== false),
-    staleTime: STALE_TIME,
+    staleTime: query => isInProgress(query.state.data) ? 0 : STALE_TIME,
+    refetchInterval: query => isInProgress(query.state.data) && IN_PROGRESS_REFETCH_MS,
   });
 }
 

@@ -214,10 +214,31 @@ function toNumber(value: unknown): number | null {
   return null;
 }
 
+/** Stop waiting for a root span if nothing has finished for this long. Then the client has probably crashed. */
+const IN_PROGRESS_LIMIT_MS = 10 * 60 * 1000;
+
 export const isRootSpan = (span: Span): boolean => {
   return ! getParentSpanId(span);
 };
 
+
+/**
+ * The top-level spans of a trace. A root span is only sent when it ends, so a trace which is still running has none:
+ * then this gives the spans whose parent has not arrived.
+ */
+export function findRootSpans(traceSpans: Span[]): Span[] {
+  const roots = traceSpans.filter(isRootSpan);
+  if (roots.length) return roots;
+  const ids = new Set(traceSpans.map(span => getSpanId(span)));
+  return traceSpans.filter(span => !ids.has(getParentSpanId(span)));
+}
+
+/** True if any of the traces has no root span yet, and has spans recent enough that one is likely to come. */
+export function hasTraceInProgress(spans: Span[]): boolean {
+  const finishedTraces = new Set(spans.filter(isRootSpan).map(span => getTraceId(span)));
+  return spans.some(span => !finishedTraces.has(getTraceId(span))
+    && Date.now() - (getEndTime(span)?.getTime() ?? 0) < IN_PROGRESS_LIMIT_MS);
+}
 
 export interface SpanTree {
   span: Span;
@@ -277,35 +298,4 @@ function organizeSpansIntoTree(spans: Span[], parent: Span): SpanTree | null {
     span: parent,
     children: childSpans.map(childSpan => organizeSpansIntoTree(spans, childSpan)).filter((child): child is SpanTree => child !== null),
   };
-}
-
-function maybeParseJson(suspectedJsonString: unknown): any {
-	if (typeof suspectedJsonString !== 'string') return suspectedJsonString;
-	try {
-		return JSON.parse(suspectedJsonString);
-	} catch (error) {
-		return suspectedJsonString;
-	}
-}
-
-/** Input to show in Span Details: attributes.input, or gen_ai.input.messages when input is unset. */
-export function getDisplayInput(attrs: Record<string, unknown> | undefined): any {
-	if (!attrs) return undefined;
-	let input : any = attrs.input;
-	const genaiInputMessages = attrs['gen_ai.input.messages'];
-	if (genaiInputMessages && ! input?.messages) {
-		const messages = maybeParseJson(genaiInputMessages);
-		input = Object.assign({}, input, {messages});
-	} 
-	return input;
-}
-
-export function getDisplayOutput(attrs: Record<string, unknown> | undefined): unknown {
-	if (!attrs) return undefined;
-	let output : any = attrs.output;
-	if (attrs['gen_ai.output.messages'] && ! output?.messages) {
-		const messages = maybeParseJson(attrs['gen_ai.output.messages']);
-		output = Object.assign({}, output, {messages});
-	}
-	return output;
 }

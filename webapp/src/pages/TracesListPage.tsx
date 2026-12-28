@@ -13,7 +13,7 @@ import { getStartTime, getDurationMs, durationString, formatCost, prettyNumber }
 import Page from '../components/generic/Page';
 import { updateSpan } from '../api';
 import { TrashIcon } from '@phosphor-icons/react';
-import { TO_REVIEW_QUERY } from '../utils/feedback-review';
+import { FEEDBACK_ICONS, TO_REVIEW_QUERY } from '../utils/feedback-review';
 import ConfirmDialog from '../components/generic/ConfirmDialog';
 import LinkId from '../components/LinkId';
 import { ExtendedColumnDef } from '../components/generic/TableUsingAPI';
@@ -438,23 +438,14 @@ const TracesListPage: React.FC = () => {
           }
           return (
             <span>
-              {feedback.type === 'positive' && (
+              {feedback.type === 'neutral' ? <span className="text-muted">{FEEDBACK_ICONS.neutral}</span> : (
                 <span
-                  className={`text-success ${feedbackInSearch === 'positive' ? 'opacity-100' : ''}`}
+                  className={feedback.type === 'positive' ? 'text-success' : 'text-danger'}
                   style={{ cursor: 'pointer' }}
-                  onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === 'positive' ? null : 'positive'); }}
-                  title={feedbackInSearch === 'positive' ? 'Clear filter: thumbs up' : 'Filter: thumbs up'}
-                >👍</span>
+                  onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === feedback.type ? null : feedback.type as 'positive' | 'negative'); }}
+                  title={`${feedbackInSearch === feedback.type ? 'Clear filter' : 'Filter'}: thumbs ${feedback.type === 'positive' ? 'up' : 'down'}`}
+                >{FEEDBACK_ICONS[feedback.type]}</span>
               )}
-              {feedback.type === 'negative' && (
-                <span
-                  className={`text-danger ${feedbackInSearch === 'negative' ? 'opacity-100' : ''}`}
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === 'negative' ? null : 'negative'); }}
-                  title={feedbackInSearch === 'negative' ? 'Clear filter: thumbs down' : 'Filter: thumbs down'}
-                >👎</span>
-              )}
-              {feedback.type === 'neutral' && <span className="text-muted">○</span>}
               {feedback.comment && (
                 <Link
                   className="ms-2 text-decoration-none"
@@ -681,12 +672,12 @@ const TracesListPage: React.FC = () => {
           <ButtonGroup size="sm" className="mb-3">
             <Button outline={!!searchQuery} color="primary" onClick={() => setSearch('')}>All</Button>
             <Button outline={!isReviewQueue} color="primary" onClick={() => setSearch(TO_REVIEW_QUERY)}
-              title="Traces with 👍 or 👎 feedback, which are not marked as reviewed">To review</Button>
+              title={`Traces with ${FEEDBACK_ICONS.positive} or ${FEEDBACK_ICONS.negative} feedback, which are not marked as reviewed`}>To review</Button>
           </ButtonGroup>
           <TableUsingAPI
             loadData={loadData}
             onDataLoaded={handleDataLoaded}
-            emptyMessage={isReviewQueue ? 'Nothing to review. Traces with 👍 or 👎 feedback are listed here until you mark them as reviewed.' : undefined}
+            emptyMessage={isReviewQueue ? `Nothing to review. Traces with ${FEEDBACK_ICONS.positive} or ${FEEDBACK_ICONS.negative} feedback are listed here until you mark them as reviewed.` : undefined}
             showSearch={false}
             refetchInterval={30000} // 30 seconds
             columns={columns}

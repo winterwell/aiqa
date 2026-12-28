@@ -4,6 +4,7 @@ import Example from './common/types/Example.js';
 import { MetricResult } from './common/types/Experiment.js';
 import { getJudgePrompt } from './common/llmPromptTemplate.js';
 import { scoreContains } from './common/common-scoring.js';
+import { getExampleInput } from './common/span-content.js';
 import { getModel, listModels } from './db/db_sql.js';
 import { VM } from 'vm2';
 
@@ -100,12 +101,6 @@ function scoreMetricJavascript(metric: Metric, output: any, example: any): Promi
 	});
 }
 
-
-/** The input an example runs with: example.input, else the first span's input. */
-function getExampleInput(example: Example): any {
-	const attributes = example.spans?.[0]?.attributes;
-	return example.input ?? attributes?.input ?? attributes?.['gen_ai.input.messages'];
-}
 
 /** The model named by the metric, else the first LLM model for this org that has an API key. */
 async function getJudgeModel(organisationId: string, metric: Metric): Promise<Model> {

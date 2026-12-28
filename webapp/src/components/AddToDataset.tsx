@@ -2,7 +2,7 @@
  * "Add to Dataset" for a span: pick a dataset, then check and edit the example before saving it.
  * Feedback on the span is used to fill in the form.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, FormGroup, Input, Label, Modal, ModalBody, ModalFooter, ModalHeader } from 'reactstrap';
 import { createDataset, createExample } from '../api';
@@ -80,7 +80,7 @@ function ExampleForm({ span, traceSpans, organisationId, dataset, onClose }: {
   const [draft, setDraft] = useState<ExampleDraft>(() => getExampleDraft(span, traceSpans));
   const [metrics, setMetrics] = useState<Metric[]>(() =>
     fillMetricsFromCorrection(datasetMetrics.filter(isExampleSpecificMetric), draft.correction));
-  const generalMetrics = useMemo(() => datasetMetrics.filter(m => !isExampleSpecificMetric(m)), [dataset.metrics]);
+  const generalMetrics = datasetMetrics.filter(m => !isExampleSpecificMetric(m));
 
   const setOutput = (key: 'good' | 'bad', value: any) => setDraft(d => ({ ...d, outputs: { ...d.outputs, [key]: value } }));
   const editMetric = (id: string, changes: Partial<Metric>) =>

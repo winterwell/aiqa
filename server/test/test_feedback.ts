@@ -1,6 +1,7 @@
 import tap from 'tap';
 import { getFeedbackType } from '../dist/common/types/Span.js';
-import { getFeedbackFromSpan, isFeedbackSpan, propagateFeedbackToRootSpan } from '../dist/routes/server-feedback.js';
+import { getFeedbackFromSpan, isFeedbackSpan } from '../dist/common/feedback.js';
+import { propagateFeedbackToRootSpan } from '../dist/routes/server-feedback.js';
 import SearchQuery from '../dist/common/SearchQuery.js';
 import { searchQueryToEsQuery } from '../dist/db/es_query.js';
 

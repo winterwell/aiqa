@@ -2,6 +2,7 @@ import type { Example, Span } from '../common/types';
 import { getTraceId } from '../common/types/Span.js';
 import type Metric from '../common/types/Metric';
 import { getMetricValues } from '../common/common-scoring';
+import { mergeMetric } from '../common/example-metrics';
 import { asArray } from '../common/utils/miscutils';
 
 /** Get the first span from an Example. Canonical shape only (fail-fast). */
@@ -23,21 +24,6 @@ export function getExampleTraceId(example: Example): string | null {
     if (traceId) return traceId;
   }
   return example.trace ?? null;
-}
-
-/**
- * Get the input value from an Example.
- * Priority: example.input > (if single span) span.attributes.input > example.spans
- */
-export function getExampleInput(example: Example): any {
-  if ( !example) return;
-  if (example.input !== undefined && example.input !== null) {
-    return example.input;
-  }
-  if (example.spans?.length === 1) {
-    return example.spans[0]?.attributes?.input;
-  }
-  return example.spans;
 }
 
 /**
@@ -87,5 +73,5 @@ export function getMetricText(metric: Metric): string {
 /** Display text for what this example sets for a dataset metric. Blank if it sets nothing. */
 export function getExampleMetricText(example: Example, datasetMetric: Metric): string {
   const metric = (asArray(example.metrics) as Metric[]).find(m => m.id === datasetMetric.id);
-  return metric ? getMetricText({ ...datasetMetric, ...metric }) : '';
+  return metric ? getMetricText(mergeMetric(datasetMetric, metric)) : '';
 }

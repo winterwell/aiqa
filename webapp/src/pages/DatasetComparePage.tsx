@@ -13,11 +13,11 @@ import TableUsingAPI, { ExtendedColumnDef } from '../components/generic/TableUsi
 import { getExampleSpecificMetrics } from '../utils/metric-utils';
 import { asArray, truncate } from '../common/utils/miscutils';
 import {
-  getExampleInput,
   getTruncatedDisplayString,
   getFirstSpan,
   getExampleMetricText,
 } from '../utils/example-utils';
+import { getExampleInput } from '../common/span-content';
 import { compareDatasetMetrics } from '../utils/datasetCompare';
 import { MIN_PAIR_SIMILARITY, type SemanticExampleHit } from '../utils/similarity';
 import {

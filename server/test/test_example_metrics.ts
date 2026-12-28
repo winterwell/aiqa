@@ -33,6 +33,11 @@ tap.test('getMetricsForExample: skips metrics with nothing to check', (t) => {
   t.same(ids(getMetricsForExample(all, example())), []);
   t.same(ids(getMetricsForExample(all, example({ outputs: { good: null, bad: null }, metrics: [{ id: 'must_contain', value: [] }] }))), []);
   t.same(ids(getMetricsForExample(all, example({ outputs: { bad: 'oops' } }))), ['specific'], 'a bad output is enough for the judge');
+  t.same(ids(getMetricsForExample(all, example({ metrics: [{ id: 'specific', promptCriteria: 'be nice' }] }))), ['specific'], 'so are criteria set on the example');
+  t.same(ids(getMetricsForExample(all, example({ outputs: { good: ' ', bad: '' } }))), [], 'blank targets: no LLM call');
+  const judge = { id: 'j', type: 'llm', specific: true, promptCriteria: 'from the dataset' };
+  t.same(ids(getMetricsForExample(dataset([judge]), example())), [], 'criteria on the dataset alone do not start an example-specific LLM call');
+  t.same(ids(getMetricsForExample(dataset([judge]), example({ outputs: { good: 'x' } }))), ['j']);
   t.same(ids(getMetricsForExample(all, example({ metrics: [{ id: 'must_not_contain', value: 'x' }] }))), ['must_not_contain']);
   t.same(ids(getMetricsForExample(dataset(DEFAULT_SYSTEM_METRICS), example())), [], 'system metrics are tracked from the trace, not scored');
   const general = { id: 'polite', type: 'llm', promptCriteria: 'Is it polite?' };

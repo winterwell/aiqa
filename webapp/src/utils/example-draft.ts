@@ -5,18 +5,16 @@
 import type { Span } from '../common/types';
 import type Example from '../common/types/Example';
 import type Metric from '../common/types/Metric';
-import { getSpanId, getParentSpanId, getTraceId } from '../common/types/Span.js';
+import { getFeedbackType, getSpanId, getParentSpanId, getTraceId } from '../common/types/Span.js';
 import {
   AIQA_FEEDBACK_CONTAINS,
   AIQA_FEEDBACK_FIELD,
   AIQA_FEEDBACK_NOT_CONTAINS,
-  GEN_AI_EVALUATION_EXPLANATION,
-  GEN_AI_EVALUATION_NAME,
-  GEN_AI_EVALUATION_SCORE_VALUE,
 } from '../common/constants_otel';
 import { getField } from '../common/common-scoring';
+import { getFeedbackFromSpan, isFeedbackSpan } from '../common/feedback';
+import { getSpanInput, getSpanOutput } from '../common/span-content';
 import { asArray, is } from '../common/utils/miscutils';
-import { getDisplayInput, getDisplayOutput } from './span-utils';
 
 /** What the user said about an output */
 export interface FeedbackCorrection {
@@ -29,14 +27,10 @@ export interface FeedbackCorrection {
 
 export type ExampleDraft = Pick<Example, 'trace' | 'span' | 'input' | 'outputs'> & { correction?: FeedbackCorrection };
 
-export function isFeedbackSpan(span: Span): boolean {
-  return !!span.attributes?.[GEN_AI_EVALUATION_NAME];
-}
-
 function getCorrection(feedbackSpan: Span): FeedbackCorrection {
   const attributes = feedbackSpan.attributes!;
   return {
-    explanation: attributes[GEN_AI_EVALUATION_EXPLANATION] as string | undefined,
+    explanation: getFeedbackFromSpan(feedbackSpan)?.explanation,
     field: attributes[AIQA_FEEDBACK_FIELD] as string | undefined,
     contains: asArray(attributes[AIQA_FEEDBACK_CONTAINS]),
     notContains: asArray(attributes[AIQA_FEEDBACK_NOT_CONTAINS]),
@@ -71,21 +65,19 @@ export function getExampleDraft(span: Span, traceSpans: Span[]): ExampleDraft {
     ? traceSpans.find(s => getSpanId(s) === getParentSpanId(span))
     : feedback;
   // Feedback can carry the input itself, or leave it to its parent
-  const source = [span, related].find(s => s && is(getDisplayInput(s.attributes))) || span;
+  const source = [span, related].find(s => s && is(getSpanInput(s.attributes))) || span;
   const draft: ExampleDraft = {
     trace: getTraceId(span),
     span: getSpanId(source),
-    input: getDisplayInput(source.attributes),
+    input: getSpanInput(source.attributes),
   };
   if (!feedback) return draft;
 
-  const output = getDisplayOutput(source.attributes);
+  const output = getSpanOutput(source.attributes);
   const correction = getCorrection(feedback);
-  const score = feedback.attributes![GEN_AI_EVALUATION_SCORE_VALUE];
-  // As on the server, a comment without a score is negative
-  const value = is(score) ? Number(score) : correction.explanation ? -1 : 0;
-  if (value > 0) draft.outputs = { good: output };
-  if (value < 0) draft.outputs = { good: getCorrectedOutput(output, correction), bad: output };
+  const type = getFeedbackType(getFeedbackFromSpan(feedback));
+  if (type === 'positive') draft.outputs = { good: output };
+  if (type === 'negative') draft.outputs = { good: getCorrectedOutput(output, correction), bad: output };
   return { ...draft, correction };
 }
 

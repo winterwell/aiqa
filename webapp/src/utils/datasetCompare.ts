@@ -1,6 +1,6 @@
 import type Example from '../common/types/Example';
 import type Metric from '../common/types/Metric';
-import { getExampleInput } from './example-utils';
+import { getExampleInput } from '../common/span-content';
 
 /** JSON.stringify with sorted object keys for stable comparison. */
 export function stableStringify(value: unknown): string {
@@ -105,7 +105,7 @@ export function exampleContentKey(ex: Example): string {
 }
 
 export function exampleInputKey(ex: Example): string {
-  const inp = getExampleInput(ex);
+  const inp = getExampleInput(ex) ?? ex.spans;
   return stableStringify(inp);
 }
 

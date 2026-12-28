@@ -74,7 +74,13 @@ tap.test('feedback which arrives before its root span still reaches the root', a
     'aiqa.feedback.not_contains': ['false-claim'],
   }, 'ffffffffffffffff');
   t.equal((await sendSpan(trace, root, { input: 'hi' })).status, 200);
-  const stored = await getSpan(root, organisation);
+  // Applied in the background, after the spans are saved
+  let stored = await getSpan(root, organisation);
+  for (let i = 0; i < 50 && !stored?.feedback; i++) {
+    await new Promise(resolve => setTimeout(resolve, 100));
+    stored = await getSpan(root, organisation);
+  }
+  await new Promise(resolve => setTimeout(resolve, 1100)); // the update is searchable within ~1s
   t.match(stored?.feedback, { value: -1, explanation: 'Not a claim', span: feedback });
   // As TO_REVIEW_QUERY in the webapp
   const toReview = `/span?q=${encodeURIComponent('((feedback.value:>0 OR feedback.value:<0) AND -tags:reviewed) AND parent:unset')}`;

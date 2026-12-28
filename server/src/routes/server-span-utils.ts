@@ -1,6 +1,7 @@
 
 import Span, { getSpanId, getTotalTokens, SpanStats } from '../common/types/Span.js';
 import SearchQuery from '../common/SearchQuery.js';
+import { toNumber } from '../common/utils/miscutils.js';
 import { searchSpans, updateSpan } from '../db/db_es.js';
 import {
   GEN_AI_USAGE_INPUT_TOKENS,
@@ -17,26 +18,6 @@ const TRACE_PARTIAL = 'trace.partial';
 const TRACE_PARTIAL_REASON = 'trace.partial.reason';
 const CHILD_FETCH_LIMIT = 5000;
 const CHILD_FETCH_TRUNCATION_REASON = `child span lookup truncated at ${CHILD_FETCH_LIMIT} results`;
-
-/**
- * Safely convert a value to a number, handling both string and number types.
- * Prevents string concatenation bugs when adding token values.
- * @param defaultValue - Value to return if input is undefined/null/invalid. Omit to return undefined for missing values.
- */
-export function toNumber(value: unknown, defaultValue?: number): number | undefined {
-  if (value === undefined || value === null) {
-    return defaultValue;
-  }
-  if (typeof value === 'number') {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const parsed = Number(value);
-    return isNaN(parsed) ? defaultValue : parsed;
-  }
-  return defaultValue;
-}
-
 
 function addTokenStats(a: SpanStats, b: SpanStats): SpanStats {
   if (!a) return b;

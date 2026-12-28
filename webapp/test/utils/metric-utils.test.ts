@@ -30,4 +30,9 @@ describe('getExampleMetricText', () => {
     expect(getExampleMetricText(example, DEFAULT_DATASET_METRICS[0])).toBe('a, b');
     expect(getExampleMetricText(example, custom)).toBe('');
   });
+
+  it('a blank does not hide the value from the dataset, as in scoring', () => {
+    const metric: any = { ...DEFAULT_DATASET_METRICS[0], value: 'x' };
+    expect(getExampleMetricText({ metrics: [{ id: metric.id, value: '' }] } as any, metric)).toBe('x');
+  });
 });

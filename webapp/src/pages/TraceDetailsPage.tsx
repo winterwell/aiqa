@@ -1,11 +1,12 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Row, Col } from 'reactstrap';
+import { Alert, Row, Col } from 'reactstrap';
 import { listDatasets, getExperiment } from '../api';
 import { Span } from '../common/types';
 import { getSpanId, getTraceId, getParentSpanId, getTotalTokens } from '../common/types/Span.js';
-import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, getDisplayInput, getDisplayOutput } from '../utils/span-utils';
+import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, findRootSpans, isRootSpan } from '../utils/span-utils';
+import { getSpanInput, getSpanOutput } from '../common/span-content';
 import { useToast } from '../utils/toast';
 import LoadingSpinner from '../components/generic/LoadingSpinner';
 import TraceDetailsPageHeader from '../components/TraceDetailsPageHeader';
@@ -66,7 +67,7 @@ function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: st
 			
 			const children: SpanTree[] = [];
 			traceMap.forEach((traceSpans, traceId) => {
-				const roots = traceSpans.filter(span => !getParentSpanId(span));
+				const roots = findRootSpans(traceSpans);
 				if (roots.length > 0) {
 					// For each trace, create a virtual root if multiple roots, or use the single root
 					if (roots.length === 1) {
@@ -93,7 +94,7 @@ function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: st
 		}
 		
 		// Single trace or no trace grouping
-		const roots = spans.filter(span => !getParentSpanId(span));
+		const roots = findRootSpans(spans);
 		if ( ! roots.length) {
 			return null;
 		}
@@ -104,7 +105,7 @@ function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: st
 		// If there are multiple roots, create a virtual root with all roots as children
 		const virtualRoot: Span = {
 			...roots[0],
-			name: 'Multiple Root Spans',
+			name: isRootSpan(roots[0]) ? 'Multiple Root Spans' : 'Trace in progress',
 		} as Span;
 		const tree: SpanTree = {
 			span: virtualRoot,
@@ -211,9 +212,6 @@ const TraceDetailsPage: React.FC = () => {
   // The server copies feedback onto the root span. For a conversation, this is the first trace with feedback.
   const spanWithFeedback = traceSpans.find(span => span.feedback);
 
-  // Track if we're processing spans (data loaded but tree not ready)
-  const isProcessingSpans = traceSpans !== undefined && spanTree === null;
-  
   // Calculate duration unit from root span (longest duration) for consistent display across all spans
   const durationUnit = useMemo(() => {
     if (!spanTree) return null;
@@ -280,7 +278,7 @@ const TraceDetailsPage: React.FC = () => {
     );
   }
 
-  if (isProcessingSpans) {
+  if (!spanTree) {
     return (
       <div className="mt-4" style={containerStyle}>
         <TraceDetailsPageHeader
@@ -292,10 +290,7 @@ const TraceDetailsPage: React.FC = () => {
           isExpanding={false}
           onExpandToConversation={handleExpandToConversation}
         />
-        <LoadingSpinner 
-          message="Processing spans data..." 
-          subtitle={`Organizing ${traceSpans?.length || 0} spans into tree structure`}
-        />
+        <p className="text-muted">No spans found for this trace.</p>
       </div>
     );
   }
@@ -311,6 +306,9 @@ const TraceDetailsPage: React.FC = () => {
         isExpanding={conversationTraceIdsQuery.isLoading || conversationTraceIdsQuery.isFetching}
         onExpandToConversation={handleExpandToConversation}
       />
+      {!isRootSpan(spanTree.span) && (
+        <Alert color="info" className="py-2">The root span has not arrived yet, so this trace may still be running. Showing the spans so far.</Alert>
+      )}
       {spanWithFeedback && <FeedbackBanner rootSpan={spanWithFeedback} onSelectSpan={handleSelectSpan} />}
       <TraceDetailsContent
         spanTree={spanTree}
@@ -416,8 +414,8 @@ function SpanDetails({ span, traceSpans, organisationId, datasets }: SpanDetails
 	const spanId = getSpanId(span);
 	const spanAny = span as any;
 	const attrs = spanAny.attributes;
-	const input = getDisplayInput(attrs);
-	const output = getDisplayOutput(attrs);
+	const input = getSpanInput(attrs);
+	const output = getSpanOutput(attrs);
 	const error = getDisplayError(span);
 	const durationMs = getDurationMs(span);
 	const tokenCount = getTotalTokens(span.stats) || 0;
@@ -502,8 +500,9 @@ function OtherAttributes({ span }: { span: Span }) {
 	delete attributes2.input;
 	delete attributes2.output;
 	delete attributes2.attributes; // In case of badly nested attributes (which suggests a client bug)
-	delete attributes2['gen_ai.input.messages'];
-	delete attributes2['gen_ai.output.messages'];
+	// Hide the messages if they are shown above, as part of the input / output
+	if (getSpanInput(spanAny.attributes)?.messages) delete attributes2['gen_ai.input.messages'];
+	if (getSpanOutput(spanAny.attributes)?.messages) delete attributes2['gen_ai.output.messages'];
 	if (Object.keys(attributes2).length === 0) {
 		return null;
 	}

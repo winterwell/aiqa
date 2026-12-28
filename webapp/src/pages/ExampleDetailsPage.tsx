@@ -20,7 +20,8 @@ import { DEFAULT_SYSTEM_METRICS, SPECIFIC_METRIC_ID } from '../common/defaultSys
 import { getMetrics } from '../utils/metric-utils';
 import { searchSpans } from '../api';
 import { asArray } from '../common/utils/miscutils';
-import { getExampleInput, getFirstSpan, getExampleTraceId, getMetricText } from '../utils/example-utils';
+import { getExampleTraceId, getMetricText } from '../utils/example-utils';
+import { getExampleInput } from '../common/span-content';
 import ExampleTargetsCard from '../components/ExampleTargetsCard';
 import MultiTurnExampleInputEditor from '../components/MultiTurnExampleInputEditor';
 import {
@@ -241,41 +242,25 @@ function MetricCardItem({
 // MetricsCard component
 function MetricsCard({
   example,
-  datasetMetrics,
+  dataset,
   // onAddMetric,
   onEditMetric,
   // onDeleteMetric,
 }: {
   example: Example;
-  datasetMetrics: Metric[] | null | undefined;
+  dataset: Dataset | null | undefined;
   // onAddMetric: () => void;
-  onEditMetric: (index: number, metric: Partial<Metric>, example?: Example) => void;
+  onEditMetric: (metric: Metric) => void;
   // onDeleteMetric: (index: number) => void;
 }) {
-  // Combine system metrics with dataset metrics
-  const allDatasetMetrics = useMemo(() => {
-    const metricMap = new Map<string, Metric>();
-    // Add system metrics first
-    DEFAULT_SYSTEM_METRICS.forEach(metric => {
-      metricMap.set(metric.id || metric.name || '', metric);
-    });
-    // Add dataset metrics (they override system metrics if same id/name)
-    // Ensure datasetMetrics is always an array - defensive check
-    const safeDatasetMetrics: Metric[] = Array.isArray(datasetMetrics) ? datasetMetrics : [];
-    safeDatasetMetrics.forEach(metric => {
-      metricMap.set(metric.id || metric.name || '', metric);
-    });
-    return Array.from(metricMap.values());
-  }, [datasetMetrics]);
-
   // Specific metrics, with the example's values filled in
   const specificMetrics = useMemo(() => {
     const exampleIds = (asArray(example.metrics) as Metric[]).map(m => m.id);
-    return mergeExampleMetrics(datasetMetrics, example.metrics)
+    return mergeExampleMetrics(dataset?.metrics, example.metrics)
       .filter(m => isExampleSpecificMetric(m) || exampleIds.includes(m.id));
-  }, [example.metrics, datasetMetrics]);
+  }, [example.metrics, dataset?.metrics]);
 
-  const datasetMetricsText = allDatasetMetrics.filter(m => !m.specific).map(m => m.name || m.id || 'Unknown').join(', ');
+  const generalMetrics = (dataset ? getMetrics(dataset) : DEFAULT_SYSTEM_METRICS).filter(m => !isExampleSpecificMetric(m));
 
   return (
     <Card>
@@ -286,19 +271,15 @@ function MetricsCard({
         </Button> */}
       </CardHeader>
       <CardBody>
-        {allDatasetMetrics.length > 0 && (
           <div className="mb-3">
-            <strong>General metrics:</strong> <span className="text-muted">{datasetMetricsText}</span>
+            <strong>General metrics:</strong> <span className="text-muted">{generalMetrics.map(m => m.name || m.id).join(', ')}</span>
           </div>
-        )}
           <strong className="mb-2 d-block">Example specific criteria:</strong>
         {specificMetrics.map(specificMetric => (
           <div className="mb-2" key={specificMetric.id}>
             <MetricCardItem
               metric={specificMetric}
-              onEdit={() => {
-                onEditMetric(allDatasetMetrics.findIndex(m => m.id === specificMetric.id), specificMetric, example);
-              }}
+              onEdit={() => onEditMetric(specificMetric)}
               // onDelete={() => onDeleteMetric(specificMetricIndex)}
             />
           </div>)
@@ -538,7 +519,6 @@ const ExampleDetailsPage: React.FC = () => {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [isMetricModalOpen, setIsMetricModalOpen] = useState(false);
-  const [editingMetricIndex, setEditingMetricIndex] = useState<number | null>(null);
   const [editingMetric, setEditingMetric] = useState<Partial<Metric> | undefined>(undefined);
  
   const { data: example, isLoading, error } = useQuery({
@@ -588,7 +568,6 @@ const ExampleDetailsPage: React.FC = () => {
     const updatedMetrics = overrides ? addOrEditMetric(overrides, exampleMetrics) : deleteMetric(metric as Metric, exampleMetrics);
     updateExampleMutation.mutate({ metrics: updatedMetrics });
     setIsMetricModalOpen(false);
-    setEditingMetricIndex(null);
     setEditingMetric(undefined);
   };
 
@@ -668,9 +647,8 @@ const ExampleDetailsPage: React.FC = () => {
           />
           <MetricsCard
             example={example}
-            datasetMetrics={dataset?.metrics || []}
-            onEditMetric={(index, metric) => {
-              setEditingMetricIndex(index);
+            dataset={dataset}
+            onEditMetric={(metric) => {
               setEditingMetric(metric);
               setIsMetricModalOpen(true);
             }}
@@ -686,12 +664,11 @@ const ExampleDetailsPage: React.FC = () => {
         example={example}
         toggle={() => {
           setIsMetricModalOpen(false);
-          setEditingMetricIndex(null);
           setEditingMetric(undefined);
         }}
         onSave={handleSaveMetric}
         initialMetric={editingMetric}
-        isEditing={editingMetricIndex !== null}
+        isEditing={true}
         organisationId={organisationId}
       />
     </Page>

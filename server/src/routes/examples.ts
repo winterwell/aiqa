@@ -110,7 +110,8 @@ export async function registerExampleRoutes(fastify: FastifyInstance): Promise<v
       let searchQuery = SearchQuery.setProp(null, 'trace', example.trace);
       searchQuery = SearchQuery.setProp(searchQuery, 'dataset', example.dataset);
 
-      const existing = await searchExamples(searchQuery, organisation, example.dataset, 1000, 0);
+      const existing = await searchExamples(searchQuery, organisation, example.dataset, 1000, 0,
+        { _source_includes: ['id', 'span', 'spans.id'] }); // just what fromSpan needs
       if (existing.hits.some(e => fromSpan(e) === sourceSpanId)) {
         reply.code(409).send({
           error: `Example with trace "${example.trace}", span "${sourceSpanId || ''}" and dataset "${example.dataset}" already exists`
