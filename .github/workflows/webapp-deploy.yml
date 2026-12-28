@@ -2,6 +2,8 @@ name: Deploy Webapp
 
 on:
   push:
+    branches:
+      - main
     paths:
       - 'webapp/**'
       - '.github/workflows/webapp-deploy.yml'
@@ -35,6 +37,12 @@ jobs:
       - name: Install dependencies
         working-directory: ./webapp
         run: pnpm install --no-frozen-lockfile
+
+      - name: Stamp the version file with this commit
+        run: |
+          FILE=webapp/public/.well-known/version.json
+          jq --arg commit "$GITHUB_SHA" --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '.GIT_COMMIT = $commit | .DATE = $date' "$FILE" > version.tmp
+          mv version.tmp "$FILE"
 
       - name: Build webapp
         working-directory: ./webapp

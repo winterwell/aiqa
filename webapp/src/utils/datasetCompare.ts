@@ -1,6 +1,6 @@
 import type Example from '../common/types/Example';
 import type Metric from '../common/types/Metric';
-import { getExampleInput } from './example-utils';
+import { getExampleInput } from '../common/span-content';
 
 /** JSON.stringify with sorted object keys for stable comparison. */
 export function stableStringify(value: unknown): string {
@@ -29,6 +29,7 @@ export function normalizeMetricForCompare(m: Metric): Record<string, unknown> {
     promptCriteria,
     code,
     value,
+    field,
     parameters,
   } = m;
   return {
@@ -43,6 +44,7 @@ export function normalizeMetricForCompare(m: Metric): Record<string, unknown> {
     promptCriteria: promptCriteria ?? null,
     code: code ?? null,
     value: value ?? null,
+    field: field ?? null,
     parameters: parameters ?? null,
   };
 }
@@ -103,7 +105,7 @@ export function exampleContentKey(ex: Example): string {
 }
 
 export function exampleInputKey(ex: Example): string {
-  const inp = getExampleInput(ex);
+  const inp = getExampleInput(ex) ?? ex.spans;
   return stableStringify(inp);
 }
 

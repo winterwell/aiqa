@@ -78,6 +78,14 @@ tap.test('getSpanStatsFromAttributes - extracts token usage from span attributes
   t.end();
 });
 
+tap.test('getSpanStatsFromAttributes - total is input + output if the client does not send one', t => {
+  const total = (usage: Partial<TokenStats>) => getSpanStatsFromAttributes(createTestSpan('span1', 'test', undefined, usage)).totalTokens;
+  t.equal(total({ inputTokens: 281, outputTokens: 570 }), 851);
+  t.equal(total({ inputTokens: 281 }), 281);
+  t.equal(total({ inputTokens: 281, outputTokens: 570, totalTokens: 900 }), 900, 'a total from the client is kept');
+  t.end();
+});
+
 tap.test('getSpanStatsFromAttributes - returns zeros for span without token usage', t => {
   const span = createTestSpan('span1', 'test');
   const usage = getSpanStatsFromAttributes(span);
@@ -130,6 +138,7 @@ tap.test('propagateTokenCostsToRootSpan - simple parent-child propagation', asyn
   // Parent should have aggregated tokens from child
   t.equal(parent.stats?.inputTokens, 110); // 10 + 100
   t.equal(parent.stats?.outputTokens, 55); // 5 + 50
+  t.equal(parent.stats?.totalTokens, 165, 'total is input + output if the client does not send one');
   t.equal(parent.stats?.cost, 0.0011); // 0.0001 + 0.001
   // Parent has no time-to-first on itself; it should inherit from child, adjusted to parent start.
   // For these test spans, starts are set by createTestSpan; we just assert non-null and consistent adjustment shape.

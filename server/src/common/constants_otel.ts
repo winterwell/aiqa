@@ -48,6 +48,13 @@ export const GEN_AI_EVALUATION_SCORE_VALUE = 'gen_ai.evaluation.score.value';
 export const GEN_AI_EVALUATION_SCORE_LABEL = 'gen_ai.evaluation.score.label';
 /** free-text comment */
 export const GEN_AI_EVALUATION_EXPLANATION = 'gen_ai.evaluation.explanation';
+// Optional correction on a feedback span: what the output should have been, as values for contains / not_contains metrics.
+/** Dot-path of the output field which the correction is about, e.g. "tags". Blank = the whole output. */
+export const AIQA_FEEDBACK_FIELD = 'aiqa.feedback.field';
+/** string[] - values the output should contain */
+export const AIQA_FEEDBACK_CONTAINS = 'aiqa.feedback.contains';
+/** string[] - values the output should not contain */
+export const AIQA_FEEDBACK_NOT_CONTAINS = 'aiqa.feedback.not_contains';
 /** Parent span ID meaning "unknown" - e.g. for feedback spans when the root span ID is not known.
  * OTel needs a valid (non-zero) parent ID to keep the trace ID. */
 export const UNKNOWN_PARENT_SPAN_ID = 'ffffffffffffffff';

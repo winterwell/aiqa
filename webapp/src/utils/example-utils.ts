@@ -1,6 +1,9 @@
 import type { Example, Span } from '../common/types';
 import { getTraceId } from '../common/types/Span.js';
-import { SPECIFIC_METRIC } from '../common/defaultSystemMetrics';
+import type Metric from '../common/types/Metric';
+import { getMetricValues } from '../common/common-scoring';
+import { mergeMetric } from '../common/example-metrics';
+import { asArray } from '../common/utils/miscutils';
 
 /** Get the first span from an Example. Canonical shape only (fail-fast). */
 export function getFirstSpan(example: Example): Span | null {
@@ -21,21 +24,6 @@ export function getExampleTraceId(example: Example): string | null {
     if (traceId) return traceId;
   }
   return example.trace ?? null;
-}
-
-/**
- * Get the input value from an Example.
- * Priority: example.input > (if single span) span.attributes.input > example.spans
- */
-export function getExampleInput(example: Example): any {
-  if ( !example) return;
-  if (example.input !== undefined && example.input !== null) {
-    return example.input;
-  }
-  if (example.spans?.length === 1) {
-    return example.spans[0]?.attributes?.input;
-  }
-  return example.spans;
 }
 
 /**
@@ -67,26 +55,23 @@ export function getTruncatedDisplayString(input: any, maxLength: number = 100): 
   return str.substring(0, maxLength) + '...';
 }
 
-/**
- * Get the text content from the "specific" metric in Example.metrics.
- * Returns the prompt (for LLM type) or code (for javascript type), or empty string if not found.
- */
-export function getExampleSpecificMetricText(example: Example, metricId: string = SPECIFIC_METRIC.id): string {
-  return getExampleMetricDisplayText(example, metricId);
-}
-
-/**
- * Get display text for a metric on an example by metric id.
- * Returns prompt (LLM), code (javascript), or empty string if not found.
- */
-export function getExampleMetricDisplayText(example: Example, metricId: string): string {
-  if (!example.metrics || !Array.isArray(example.metrics)) {
-    return '';
+/** What a metric checks for, as text: contains values, LLM criteria, or code. Blank if not set. */
+export function getMetricText(metric: Metric): string {
+  switch (metric.type) {
+    case 'contains':
+    case 'not_contains':
+      return getMetricValues(metric).join(', ');
+    case 'llm':
+      return metric.promptCriteria || metric.prompt || '';
+    case 'javascript':
+      return metric.code || '';
+    default:
+      return '';
   }
-  const metric = example.metrics.find(m => m.id === metricId);
-  if (!metric) return '';
-  if (metric.type === 'llm') return metric.promptCriteria || metric.prompt || '';
-  if (metric.type === 'javascript' && metric.code) return metric.code;
-  return '';
 }
 
+/** Display text for what this example sets for a dataset metric. Blank if it sets nothing. */
+export function getExampleMetricText(example: Example, datasetMetric: Metric): string {
+  const metric = (asArray(example.metrics) as Metric[]).find(m => m.id === datasetMetric.id);
+  return metric ? getMetricText(mergeMetric(datasetMetric, metric)) : '';
+}

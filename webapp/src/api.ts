@@ -354,6 +354,10 @@ async function _createExample(organisationId: string, datasetId: string, example
 	});
 }
 
+export async function createExample(args: { organisationId: string; datasetId: string; example: Partial<Example> }) {
+	return _createExample(args.organisationId, args.datasetId, args.example);
+}
+
 export async function createExampleFromSpans(args: {
 	organisationId:string,
 	datasetId:string,
@@ -473,6 +477,7 @@ export async function createExampleFromDatasetCopy(
 		outputs: source.outputs,
 		metrics: source.metrics,
 		trace: source.trace,
+		span: source.span,
 	});
 }
 

@@ -1,11 +1,11 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useCallback, useMemo, useState, useEffect } from 'react';
 import { useParams, useNavigate, useSearchParams, Link } from 'react-router-dom';
-import { Container, Row, Col, FormGroup, Label, Input, Form, Button, Alert } from 'reactstrap';
+import { Container, Row, Col, FormGroup, Label, Input, Form, Button, ButtonGroup, Alert } from 'reactstrap';
 import { ColumnDef } from '@tanstack/react-table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { searchSpans, deleteSpans, getOrganisationAccountUsage } from '../api';
 import { Span } from '../common/types';
-import { getSpanId, getTraceId, getFeedbackType } from '../common/types/Span.js';
+import { getSpanId, getTraceId, getFeedbackType, getTotalTokens } from '../common/types/Span.js';
 import { propFromString, setPropInString } from '../common/SearchQuery';
 import TableUsingAPI, { PageableData } from '../components/generic/TableUsingAPI';
 import TracesListDashboard from '../components/TracesListDashboard';
@@ -13,6 +13,7 @@ import { getStartTime, getDurationMs, durationString, formatCost, prettyNumber }
 import Page from '../components/generic/Page';
 import { updateSpan } from '../api';
 import { TrashIcon } from '@phosphor-icons/react';
+import { FEEDBACK_ICONS, TO_REVIEW_QUERY } from '../utils/feedback-review';
 import ConfirmDialog from '../components/generic/ConfirmDialog';
 import LinkId from '../components/LinkId';
 import { ExtendedColumnDef } from '../components/generic/TableUsingAPI';
@@ -117,13 +118,16 @@ const TracesListPage: React.FC = () => {
   const searchQuery = searchParams.get('search') || '';
   const [searchInput, setSearchInput] = useState<string>(searchQuery);
 
-  const setSearchWithFeedback = (feedback: 'positive' | 'negative' | null) => {
-    const newSearch = setPropInString(searchQuery, 'feedback', feedback ?? null);
+  const isReviewQueue = searchQuery === TO_REVIEW_QUERY;
+
+  const setSearch = (newSearch: string) => {
     const next = new URLSearchParams(searchParams);
     if (newSearch) next.set('search', newSearch);
     else next.delete('search');
     setSearchParams(next, { replace: true });
   };
+  const setSearchWithFeedback = (feedback: 'positive' | 'negative' | null) =>
+    setSearch(setPropInString(isReviewQueue ? '' : searchQuery, 'feedback', feedback));
   const fb = propFromString(searchQuery, 'feedback');
   const feedbackInSearch = (fb === 'positive' || fb === 'negative') ? fb : null;
   
@@ -199,7 +203,7 @@ const TracesListPage: React.FC = () => {
     // TODO get sort from table sort state
     const sort = undefined;
 
-    const result = await searchSpans({
+    return searchSpans({
       organisationId: organisationId!,
       query: combinedQuery,
       sort,
@@ -209,16 +213,17 @@ const TracesListPage: React.FC = () => {
       fields: REQUIRED_ATTRIBUTES,
       exclude: 'attributes.input,attributes.output',
     });
+  };
 
+  // Not done in loadData, as that is skipped when the table shows cached results
+  const handleDataLoaded = useCallback((data: PageableData<Span>) => {
     const enrichedMap = new Map<string, Span>();
-    (result.hits || []).forEach(span => {
+    (data.hits || []).forEach(span => {
       const traceId = getTraceId(span);
       if (traceId) enrichedMap.set(traceId, span);
     });
     setEnrichedSpans(enrichedMap);
-
-    return result;
-  };
+  }, []);
 
   // Feedback per trace, from the root span's feedback summary
   const feedbackMap: FeedbackMap = useMemo(() => {
@@ -336,12 +341,10 @@ const TracesListPage: React.FC = () => {
         id: 'totalTokens',
         header: 'Tokens',
         accessorFn: (row) => {
-          const tokenCount = row.stats?.totalTokens;
-          return tokenCount !== null ? tokenCount : null;
+          return getTotalTokens(row.stats);
         },
         cell: ({ row }) => {
-          const tokenCount = row.original.stats?.totalTokens;
-          return <span>{tokenCount !== null ? prettyNumber(tokenCount) : 'N/A'}</span>;
+          return <span>{prettyNumber(getTotalTokens(row.original.stats))}</span>;
         },
         enableSorting: true,
         enableColumnFilter: false,
@@ -435,27 +438,23 @@ const TracesListPage: React.FC = () => {
           }
           return (
             <span>
-              {feedback.type === 'positive' && (
+              {feedback.type === 'neutral' ? <span className="text-muted">{FEEDBACK_ICONS.neutral}</span> : (
                 <span
-                  className={`text-success ${feedbackInSearch === 'positive' ? 'opacity-100' : ''}`}
+                  className={feedback.type === 'positive' ? 'text-success' : 'text-danger'}
                   style={{ cursor: 'pointer' }}
-                  onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === 'positive' ? null : 'positive'); }}
-                  title={feedbackInSearch === 'positive' ? 'Clear filter: thumbs up' : 'Filter: thumbs up'}
-                >👍</span>
+                  onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === feedback.type ? null : feedback.type as 'positive' | 'negative'); }}
+                  title={`${feedbackInSearch === feedback.type ? 'Clear filter' : 'Filter'}: thumbs ${feedback.type === 'positive' ? 'up' : 'down'}`}
+                >{FEEDBACK_ICONS[feedback.type]}</span>
               )}
-              {feedback.type === 'negative' && (
-                <span
-                  className={`text-danger ${feedbackInSearch === 'negative' ? 'opacity-100' : ''}`}
-                  style={{ cursor: 'pointer' }}
-                  onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === 'negative' ? null : 'negative'); }}
-                  title={feedbackInSearch === 'negative' ? 'Clear filter: thumbs down' : 'Filter: thumbs down'}
-                >👎</span>
-              )}
-              {feedback.type === 'neutral' && <span className="text-muted">○</span>}
               {feedback.comment && (
-                <span className="ms-2" title={feedback.comment}>
+                <Link
+                  className="ms-2 text-decoration-none"
+                  to={`/organisation/${organisationId}/traces/${traceId}/${row.original.feedback?.span ?? ''}`}
+                  onClick={(e) => e.stopPropagation()}
+                  title={feedback.comment}
+                >
                   💬
-                </span>
+                </Link>
               )}
             </span>
           );
@@ -582,13 +581,8 @@ const TracesListPage: React.FC = () => {
     setSearchInput(searchQuery);
   }, [searchQuery]);
 
-  // Reset dashboard to "all spans" when date/search changes so it stays in sync after refetch
-  useEffect(() => {
-    setFilteredSpansForDashboard(null);
-  }, [organisationId, searchQuery, dateFilterType, sinceParam, untilParam]);
-
   return (
-    <Page header="Traces">
+    <Page fluid header="Traces">
       {hasRateLimitHits && (
         <Alert color="warning" className="mt-3 mb-0">
           Traces were rate-limited <strong>{usage!.rateLimitHitsLast7d ?? 0}</strong> time{(usage!.rateLimitHitsLast7d ?? 0) !== 1 ? 's' : ''} in the last week, <strong>{usage!.rateLimitHitsLast24h ?? 0}</strong> time{(usage!.rateLimitHitsLast24h ?? 0) !== 1 ? 's' : ''} in the last day. Check your <Link to={`/organisation/${organisationId}/account`} className="alert-link">account</Link> for limits and usage.
@@ -675,8 +669,15 @@ const TracesListPage: React.FC = () => {
 
       <Row className="mt-3">
         <Col>
+          <ButtonGroup size="sm" className="mb-3">
+            <Button outline={!!searchQuery} color="primary" onClick={() => setSearch('')}>All</Button>
+            <Button outline={!isReviewQueue} color="primary" onClick={() => setSearch(TO_REVIEW_QUERY)}
+              title={`Traces with ${FEEDBACK_ICONS.positive} or ${FEEDBACK_ICONS.negative} feedback, which are not marked as reviewed`}>To review</Button>
+          </ButtonGroup>
           <TableUsingAPI
             loadData={loadData}
+            onDataLoaded={handleDataLoaded}
+            emptyMessage={isReviewQueue ? `Nothing to review. Traces with ${FEEDBACK_ICONS.positive} or ${FEEDBACK_ICONS.negative} feedback are listed here until you mark them as reviewed.` : undefined}
             showSearch={false}
             refetchInterval={30000} // 30 seconds
             columns={columns}
@@ -695,7 +696,9 @@ const TracesListPage: React.FC = () => {
             onRowClick={(span) => {
               const traceId = getTraceId(span);
               if (traceId) {
-                navigate(`/organisation/${organisationId}/traces/${traceId}`);
+                // When reviewing, go straight to the feedback
+                const spanPath = isReviewQueue && span.feedback?.span ? `/${span.feedback.span}` : '';
+                navigate(`/organisation/${organisationId}/traces/${traceId}${spanPath}`);
               }
             }}
             enableRowSelection={true}

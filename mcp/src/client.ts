@@ -122,9 +122,10 @@ export class AiqaApiClient {
     annotations?: Record<string, any>;
     spans?: any[];
     input?: any;
-    outputs?: { good: any; bad: any };
+    outputs?: { good?: any; bad?: any };
     metrics?: any[];
     trace?: string;
+    span?: string;
   }): Promise<any> {
     return this.request('POST', '/example', example);
   }

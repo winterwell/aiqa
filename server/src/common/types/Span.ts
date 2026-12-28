@@ -54,6 +54,16 @@ export interface SpanStats {
   /** duration in milliseconds (we could derive this from start/end, but storing it here allows for easier aggregation, including within ES)*/
   duration?: number;
 }
+
+/** Total tokens, or input + output if there is no total: OTel does not define a total, so many clients do not send one. */
+export function getTotalTokens(stats: SpanStats | null | undefined): number | undefined {
+  if (!stats) return undefined;
+  const { inputTokens, outputTokens, totalTokens } = stats;
+  if (typeof totalTokens === 'number') return totalTokens;
+  if (typeof inputTokens !== 'number' && typeof outputTokens !== 'number') return undefined;
+  return (inputTokens ?? 0) + (outputTokens ?? 0);
+}
+
 /**
  * Span type extending OpenTelemetry's ReadableSpan interface.
  * Represents a completed span that can be read and exported.
@@ -77,6 +87,8 @@ export default interface Span extends Omit<ReadableSpan, 'startTime' | 'endTime'
   stats?: SpanStats;
   /** Root spans only: summary of the latest feedback span in the trace. Set by the server. */
   feedback?: Feedback;
+  /** User-set tags, e.g. "reviewed" once a trace with feedback has been looked at */
+  tags?: string[];
   /**
    * Track child stats for non-leaf spans to avoid double-counting.
    */

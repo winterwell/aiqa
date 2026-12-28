@@ -663,12 +663,13 @@ export async function updateExample(
     // Add updated timestamp
     updateDoc.updated = new Date();
 
-    // Update the document by its _id
+    // Update the document by its _id. Each given field is replaced whole.
+    // (A `doc` update would merge objects, so keys removed from input / outputs would come back.)
     await client.update({
       index: DATASET_EXAMPLES_INDEX_ALIAS,
       id: exampleId,
       body: {
-        doc: updateDoc,
+        script: { source: 'ctx._source.putAll(params.doc)', params: { doc: updateDoc } },
       },
       refresh: 'wait_for', // Make update immediately visible
     });

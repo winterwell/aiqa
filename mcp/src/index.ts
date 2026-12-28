@@ -122,6 +122,16 @@ function setupToolHandlers(server: Server, apiKey: string) {
             type: 'string',
             description: 'Trace ID if creating from a trace',
           },
+          span: {
+            type: 'string',
+            description: 'ID of the span within the trace which the example is from. One trace can give several examples.',
+          },
+          metrics: {
+            type: 'array',
+            items: { type: 'object' },
+            description: "Values for this example, for the dataset's example-specific metrics. Use the metric's id, and only what the example sets, "
+              + 'e.g. [{"id":"must_not_contain","value":["spam"],"field":"tags"}] or [{"id":"specific","promptCriteria":"The answer should be a joke"}]',
+          },
           outputs: {
             type: 'object',
             properties: {
@@ -368,7 +378,9 @@ function setupToolHandlers(server: Server, apiKey: string) {
           input: args.input,
           spans: args.spans as any[] | undefined,
           trace: args.trace as string | undefined,
-          outputs: args.outputs as { good: any; bad: any } | undefined,
+          span: args.span as string | undefined,
+          metrics: args.metrics as any[] | undefined,
+          outputs: args.outputs as { good?: any; bad?: any } | undefined,
         });
         return {
           content: [

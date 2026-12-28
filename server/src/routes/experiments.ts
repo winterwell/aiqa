@@ -1,4 +1,4 @@
-import { FastifyInstance, FastifyLoggerInstance } from 'fastify';
+import { FastifyInstance } from 'fastify';
 import {
   createExperiment,
   getExperiment,
@@ -14,55 +14,12 @@ import SearchQuery from '../common/SearchQuery.js';
 import { scoreMetric } from '../scoring.js';
 import { getSpanStatsFromAttributes } from './server-span-utils.js';
 import { GEN_AI_USAGE_TOTAL_TOKENS, GEN_AI_COST_USD } from '../common/constants_otel.js';
+import { getTotalTokens } from '../common/types/Span.js';
 import { TIME_TO_FIRST_TOKEN_METRIC_ID } from '../common/defaultSystemMetrics.js';
 import { recalculateSummaryResults, updateSummaryResults } from '../experiments/summary.js';
+import { getMetricKey, getMetricsForExample } from '../common/example-metrics.js';
 import { Result } from '../common/types/Experiment.js';
-import Metric from '../common/types/Metric.js';
-import Dataset from '../common/types/Dataset.js';
-import Example from '../common/types/Example.js';
 import {isDeepEqual, is} from '../common/utils/miscutils.js';
-
-type MetricSource = 'dataset' | 'example';
-interface MetricWithSource {
-  metric: Metric;
-  source: MetricSource;
-}
-
-/**
- * Extract metrics from a dataset or example, handling both array and non-array formats.
- * Logs warnings for non-array metrics but continues processing.
- * 
- * @param source - Dataset or Example object containing metrics
- * @param sourceType - Whether the source is a 'dataset' or 'example'
- * @param logger - Fastify logger instance for warning messages
- * @returns Array of metrics with their source type
- */
-function extractMetrics(
-  source: Dataset | Example,
-  sourceType: MetricSource,
-  logger: FastifyLoggerInstance
-): MetricWithSource[] {
-  const metrics: MetricWithSource[] = [];
-  
-  if (!source.metrics) {
-    return metrics;
-  }
-  
-  if (Array.isArray(source.metrics)) {
-    for (const metric of source.metrics) {
-      metrics.push({ metric, source: sourceType });
-    }
-  } else {
-    logger.warn({
-      [`${sourceType}Id`]: source.id,
-      [`${sourceType}Name`]: source.name,
-      metricsType: typeof source.metrics,
-      metricsValue: source.metrics,
-    }, `${sourceType}.metrics is not an array`);
-  }
-  
-  return metrics;
-}
 
 /**
  * Retry a function with exponential backoff.
@@ -182,8 +139,8 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
   /**
    * Score an example result for an experiment. You must first create the experiment with the createExperiment endpoint.
    * POST body: { output, trace, scores, messages, errors, rateLimited, parameters, noRemoteScoring } (Result interface + output)
-   * For each metric (from dataset or example), if scores has a value, use it;
-   * otherwise the server runs scoring for that metric.
+   * For each metric (the dataset's, with the example's values filled in), if scores has a value, use it;
+   * otherwise the server runs scoring for that metric. Metrics with nothing to check in this example are skipped.
    * Security: Authenticated users only. Organisation membership verified by authenticate middleware. Verifies experiment.organisation matches request.organisation (endpoint handler).
    */
   fastify.post('/experiment/:id/example/:exampleid/scoreAndStore', { preHandler: authenticate }, async (request: AuthenticatedRequest, reply) => {
@@ -228,19 +185,14 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
       return;
     }
 
-    // Collect all metrics: from dataset and example
-    const allMetrics = [
-      ...extractMetrics(dataset, 'dataset', request.log),
-      ...extractMetrics(example, 'example', request.log),
-    ];
-
     // Start with scores from request body (includes duration and any pre-computed scores)
     const scores: Record<string, number> = { ...(body.scores || {}) };
+    const messages: Record<string, string> = { ...(body.messages || {}) };
     const computedErrors: Record<string, string> = body.errors || {};
 
-    // Compute scores for each metric. Key by metric.id (fallback name) so we match client-sent scores and webapp lookup.
-    for (const { metric } of allMetrics) {
-      const metricKey = metric.id || metric.name;
+    // Compute scores for each metric which has something to check in this example
+    for (const metric of getMetricsForExample(dataset, example)) {
+      const metricKey = getMetricKey(metric);
 
       // If score is already provided in request body, skip computation, and clear any old error for this metric
       if (is(scores[metricKey]) || noRemoteScoring) {
@@ -249,7 +201,9 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
 
       // Otherwise, compute the score
       try {
-        scores[metricKey] = await scoreMetric(organisation, metric, body.output, example);
+        const { score, message } = await scoreMetric(organisation, metric, body.output, example);
+        scores[metricKey] = score;
+        if (message) messages[metricKey] = message;
       } catch (error) {
         // Record error for this metric but continue processing other metrics
         const message = error instanceof Error ? error.message : String(error);
@@ -276,8 +230,9 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
 
           // Add token count and cost as system metrics (using IDs from defaultSystemMetrics.ts)
           // 0 can be valid (e.g. a cached response)
-          if (tokenUsage.totalTokens >= 0) {
-            scores[GEN_AI_USAGE_TOTAL_TOKENS] = tokenUsage.totalTokens;
+          const totalTokens = getTotalTokens(tokenUsage);
+          if (totalTokens >= 0) {
+            scores[GEN_AI_USAGE_TOTAL_TOKENS] = totalTokens;
           }
           if (tokenUsage.cost >= 0) {
             scores[GEN_AI_COST_USD] = tokenUsage.cost;
@@ -332,9 +287,11 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
         ...result.scores,
         ...scores,
       };
+      // An old message only explains an old score
+      const oldMessages = Object.entries(result.messages || {}).filter(([metricKey]) => !is(scores[metricKey]));
       result.messages = {
-        ...(result.messages || {}),
-        ...(body.messages || {}),
+        ...Object.fromEntries(oldMessages),
+        ...messages,
       };
       if (body.trace) {
         result.trace = body.trace;
@@ -348,6 +305,12 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
       for (const metricKey in scores) {
         delete result.errors[metricKey];
       }
+      // ...and an old score says nothing about a new output which could not be scored
+      for (const metricKey in computedErrors) {
+        if (is(scores[metricKey])) continue;
+        delete result.scores[metricKey];
+        if (!messages[metricKey]) delete result.messages[metricKey];
+      }
       // Merge rateLimited with truthy test to give an OR-like behaviour.
       if (body.rateLimited) {
         result.rateLimited = body.rateLimited;
@@ -358,7 +321,7 @@ export async function registerExperimentRoutes(fastify: FastifyInstance): Promis
         example: exampleId,
         parameters: runParameters,
         scores: scores,
-        messages: body.messages,
+        messages,
         rateLimited: body.rateLimited,
         trace: body.trace,
       };

@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import React, { act } from 'react';
+import { createRoot, Root } from 'react-dom/client';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, expect, it, vi } from 'vitest';
+import TraceDetailsPage from '../../src/pages/TraceDetailsPage';
+import { ToastProvider } from '../../src/utils/toast';
+import { searchSpans } from '../../src/api';
+
+vi.mock('../../src/api', () => ({
+  searchSpans: vi.fn(),
+  listDatasets: vi.fn(async () => []),
+  getExperiment: vi.fn(),
+  updateSpan: vi.fn(),
+}));
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as any).ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };
+Element.prototype.scrollIntoView ??= () => {}; // not in jsdom
+
+const span = (id: string, parent?: string): any =>
+  ({ id, parent, trace: 't1', name: `name-${id}`, start: Date.now() - 1000, end: Date.now(), attributes: {}, stats: {} });
+
+let root: Root;
+let stored: any[];
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+
+async function openPage(spans: any[]) {
+  vi.useFakeTimers();
+  stored = spans;
+  vi.mocked(searchSpans).mockImplementation(async ({ query }: any) =>
+    ({ hits: query.includes('parent:unset') ? stored.filter(s => !s.parent) : stored }) as any);
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  await act(async () => root.render(
+    <QueryClientProvider client={new QueryClient()}><ToastProvider>
+      <MemoryRouter initialEntries={['/organisation/o/traces/t1']}><Routes>
+        <Route path="/organisation/:organisationId/traces/:traceId" element={<TraceDetailsPage />} />
+      </Routes></MemoryRouter>
+    </ToastProvider></QueryClientProvider>,
+  ));
+  await wait(50);
+}
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = '';
+  vi.useRealTimers();
+});
+
+it('shows a trace whose root span has not arrived, then picks up the root', async () => {
+  await openPage([span('a', 'root'), span('b', 'root'), span('c', 'a')]);
+  expect(document.body.textContent).toContain('may still be running');
+  expect(document.body.textContent).toContain('name-a');
+  expect(document.body.textContent).toContain('name-b');
+
+  stored = [...stored, span('root')];
+  await wait(11_000);
+  expect(document.body.textContent).toContain('name-root');
+  expect(document.body.textContent).not.toContain('may still be running');
+
+  const calls = vi.mocked(searchSpans).mock.calls.length;
+  await wait(60_000);
+  expect(vi.mocked(searchSpans).mock.calls.length).toBe(calls); // stops looking once the root is there
+});
+
+it('says so if there are no spans', async () => {
+  await openPage([]);
+  expect(document.body.textContent).toContain('No spans found');
+});

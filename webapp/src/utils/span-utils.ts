@@ -1,5 +1,5 @@
 import { Span } from "../common/types";
-import { getSpanId, getTraceId, getParentSpanId } from "../common/types/Span";
+import { getSpanId, getTraceId, getParentSpanId, getTotalTokens } from "../common/types/Span";
 import type Metric from "../common/types/Metric";
 import {
 	DURATION_METRIC_ID,
@@ -160,7 +160,7 @@ export function getSpanMetricValue(span: Span, metric: Metric): number | null {
 		case DURATION_METRIC_ID:
 			return getDurationMs(span) ?? stats.duration ?? null;
 		case TOTAL_TOKENS_METRIC_ID:
-			return stats.totalTokens ?? null;
+			return getTotalTokens(stats) ?? null;
 		case COST_METRIC_ID:
 			return stats.cost ?? null;
 		case TIME_TO_FIRST_TOKEN_METRIC_ID:
@@ -214,10 +214,31 @@ function toNumber(value: unknown): number | null {
   return null;
 }
 
+/** Stop waiting for a root span if nothing has finished for this long. Then the client has probably crashed. */
+const IN_PROGRESS_LIMIT_MS = 10 * 60 * 1000;
+
 export const isRootSpan = (span: Span): boolean => {
   return ! getParentSpanId(span);
 };
 
+
+/**
+ * The top-level spans of a trace. A root span is only sent when it ends, so a trace which is still running has none:
+ * then this gives the spans whose parent has not arrived.
+ */
+export function findRootSpans(traceSpans: Span[]): Span[] {
+  const roots = traceSpans.filter(isRootSpan);
+  if (roots.length) return roots;
+  const ids = new Set(traceSpans.map(span => getSpanId(span)));
+  return traceSpans.filter(span => !ids.has(getParentSpanId(span)));
+}
+
+/** True if any of the traces has no root span yet, and has spans recent enough that one is likely to come. */
+export function hasTraceInProgress(spans: Span[]): boolean {
+  const finishedTraces = new Set(spans.filter(isRootSpan).map(span => getTraceId(span)));
+  return spans.some(span => !finishedTraces.has(getTraceId(span))
+    && Date.now() - (getEndTime(span)?.getTime() ?? 0) < IN_PROGRESS_LIMIT_MS);
+}
 
 export interface SpanTree {
   span: Span;

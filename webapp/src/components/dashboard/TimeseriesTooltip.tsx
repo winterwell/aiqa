@@ -1,6 +1,6 @@
 import React from 'react';
 import { TimeseriesDataPoint } from './useTraceMetrics';
-import { FEEDBACK_ICONS } from './chart-constants';
+import { FEEDBACK_ICONS } from '../../utils/feedback-review';
 
 interface TimeseriesTooltipProps {
   active?: boolean;

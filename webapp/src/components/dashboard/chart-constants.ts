@@ -11,10 +11,3 @@ export const CHART_COLORS = {
   negative: '#ff6b6b',
   neutral: '#8884d8',
 } as const;
-
-export const FEEDBACK_ICONS = {
-  positive: '👍',
-  negative: '👎',
-  neutral: '○',
-} as const;
-

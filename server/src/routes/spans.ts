@@ -4,14 +4,14 @@ import { updateExperiment } from '../db/db_sql.js';
 import { authenticate, AuthenticatedRequest, checkAccess } from '../server_auth.js';
 import { checkAccessDeveloperOrAdmin } from './route_helpers.js';
 import SearchQuery from '../common/SearchQuery.js';
-import Span, { getSpanId, getTraceId, getFeedbackType } from '../common/types/Span.js';
+import Span, { getSpanId, getTraceId, getFeedbackType, getTotalTokens } from '../common/types/Span.js';
 import { addTokenCost } from '../token_cost.js';
 import { checkRateLimit, recordSpanPosting } from '../rate_limit.js';
 import { getExperiment, getOrganisation, getOrganisationAccountByOrganisation, recordRateLimitHit } from '../db/db_sql.js';
 import { getOrganisationThreshold } from '../common/subscription_defaults.js';
 import { parseOtlpProtobuf } from '../utils/otlp_protobuf.js';
 import { propagateTokenCostsToRootSpan } from './server-span-utils.js';
-import { propagateFeedbackToRootSpan } from './server-feedback.js';
+import { applyEarlierFeedback, propagateFeedbackToRootSpan } from './server-feedback.js';
 import { recalculateSummaryResults } from '../experiments/summary.js';
 import { AIQA_EXPERIMENT_ID, GEN_AI_USAGE_TOTAL_TOKENS, GEN_AI_COST_USD } from '../common/constants_otel.js';
 
@@ -268,6 +268,10 @@ export async function processOtlpTraceExport(
   console.log(`spans.ts processOtlpTraceExport: Bulk inserting ${spansWithOrg.length} spans for organisation ${organisation} ids: ${spanIds}`);
   await bulkInsertSpans(spansWithOrg);
   await recordSpanPosting(organisation, spansWithOrg.length);
+  // did feedback arrive before its root span? (fire-and-forget call)
+  void applyEarlierFeedback(spansWithOrg).catch((error) => {
+    console.warn('spans.ts applyEarlierFeedback failed:', error);
+  });
   // do we need to update any experiments with fresh token usage? (fire-and-forget call)
   void updateExperimentsWithFreshTokenUsage(rootSpans).catch((error) => {
     console.warn('spans.ts updateExperimentsWithFreshTokenUsage failed:', error);
@@ -606,7 +610,7 @@ export async function registerSpanRoutes(fastify: FastifyInstance): Promise<void
         
         traceSpans.forEach(span => {
           const stats = span.stats || {};
-          const tokens = stats.totalTokens;
+          const tokens = getTotalTokens(stats);
           const cost = stats.cost;
 
           if (typeof tokens === 'number' && tokens > 0) {
