@@ -51,3 +51,15 @@ Text should be human friendly and designed for skim reading (e.g. bullet-points 
 Prefer lists to tables.
 Avoid **bold** and *italics* - plain text is usually better.
 Avoid opaque references - prefer references with a keyword or tagline.
+
+## Git
+
+For significant new features or refactors, create a feature branch for the work.
+Minor edits and bug fixes do not need a branch.
+
+Commit to git when a notable block of work has been done.
+
+## Server Access
+
+You can carry out read-only access to the production server and databases.
+You MUST always ask clear permission before editing a production server or database.
