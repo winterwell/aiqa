@@ -20,9 +20,9 @@
  */
 
 import dotenv from 'dotenv';
-import { initPool, listOrganisations, getOrganisationAccountByOrganisation, closePool } from '../src/db/db_sql.js';
-import { initClient, deleteOldSpans, closeClient } from '../src/db/db_es.js';
-import { getOrganisationThreshold } from '../src/common/subscription_defaults.js';
+import { initPool, listOrganisations, getOrganisationAccountByOrganisation, closePool } from '../db/db_sql.js';
+import { initClient, deleteOldSpans, closeClient } from '../db/db_es.js';
+import { getOrganisationThreshold } from '../common/subscription_defaults.js';
 
 dotenv.config();
 

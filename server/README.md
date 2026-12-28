@@ -72,6 +72,11 @@ Keep types to the minimum wanted (e.g. one type per database table/index).
 Local utility types are fine for e.g. complex function input parameters. But avoid defining similar types, or types which are very simple.
 Except for local utility types, type definitions should be in a Types.ts file in the types directory.
 
+## Where scripts live
+
+- `src/scripts/` - scripts that run in prod. Compiled to `dist/scripts/` and deployed with the server.
+- `scripts/` - dev tools. Not compiled or deployed.
+
 ## Types / Schema files
 Types are mostly auto-generated from the TypeScript code.
 The Span type is maintained manually.
@@ -158,6 +163,8 @@ The retention script deletes spans older than the retention period for each orga
 ```bash
 pnpm run retention
 ```
+
+This runs the compiled script, so it works on production servers (which have no TypeScript compiler). In a dev checkout, run `pnpm run build` first.
 
 **Automated execution via crontab:**
 

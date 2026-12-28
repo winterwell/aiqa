@@ -1,6 +1,7 @@
 TODO
 
-View by conversation id - we have - make it easier to find
+View by conversation id - we have it already - make it easier to find
+
 Better conversation view
 
 Attribution for agentic systems:
