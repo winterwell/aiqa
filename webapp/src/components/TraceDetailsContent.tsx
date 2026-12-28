@@ -225,8 +225,15 @@ function SpanTreeItem({ span, children, treeState, config }: { span: Span; child
     treeState.onSelectSpan(spanId);
   };
   const spanSummary = getSpanSummary(span, children);
+
+  // Bring a deep-linked span into view when it first appears
+  const itemRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (isSelected) itemRef.current?.scrollIntoView({ block: 'nearest' });
+  }, []);
  
   return (<div 
+  ref={itemRef}
   style={{ 
     flex: 1,
     cursor: 'pointer',

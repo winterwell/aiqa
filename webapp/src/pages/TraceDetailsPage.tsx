@@ -131,7 +131,7 @@ function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: st
  * @returns 
  */
 const TraceDetailsPage: React.FC = () => {
-  const { organisationId, traceId } = useParams<{ organisationId: string; traceId: string }>();
+  const { organisationId, traceId, spanId } = useParams<{ organisationId: string; traceId: string; spanId?: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   
   // Support multiple trace IDs from URL params (comma-separated)
@@ -234,7 +234,7 @@ const TraceDetailsPage: React.FC = () => {
     setFilterInput,
     toggleExpanded,
     handleSelectSpan,
-  } = useSpanTreeState(spanTree);
+  } = useSpanTreeState(spanTree, spanId);
 
   // Find the selected span from the tree or original spans array
   function findSpanById(tree: SpanTree, id: string): Span | null {

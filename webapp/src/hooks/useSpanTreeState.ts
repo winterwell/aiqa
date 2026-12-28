@@ -1,17 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { getSpanId } from '../common/types/Span.js';
-import { Span } from '../common/types';
-
-interface SpanTree {
-  span: Span;
-  children: SpanTree[];
-}
+import { SpanTree, findSpanPath } from '../utils/span-utils';
 
 /**
  * Hook for managing span tree state: selection, expansion, and filtering.
+ * @param initialSpanId Span to select and reveal on load (e.g. from a deep link). Defaults to the root span.
  */
-export function useSpanTreeState(spanTree: SpanTree | null) {
-  const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
+export function useSpanTreeState(spanTree: SpanTree | null, initialSpanId?: string) {
+  const [selectedSpanId, setSelectedSpanId] = useState<string | null>(initialSpanId ?? null);
   const [expandedSpanIds, setExpandedSpanIds] = useState<Set<string>>(new Set());
   const [filterInput, setFilterInput] = useState('');
   const [debouncedFilter, setDebouncedFilter] = useState('');
@@ -36,20 +32,20 @@ export function useSpanTreeState(spanTree: SpanTree | null) {
   // Track the previous root span ID to detect when tree changes
   const prevRootSpanIdRef = useRef<string | null>(null);
   
-  // Always expand root span when tree loads or changes
+  // Always expand root span (and the path to any deep-linked span) when tree loads or changes
   useEffect(() => {
     if (spanTree) {
       const rootSpanId = getSpanId(spanTree.span);
       const rootChanged = prevRootSpanIdRef.current !== rootSpanId;
       
       if (rootChanged) {
-        setExpandedSpanIds(new Set([rootSpanId]));
+        setExpandedSpanIds(new Set([rootSpanId, ...(initialSpanId ? findSpanPath(spanTree, initialSpanId) : [])]));
         prevRootSpanIdRef.current = rootSpanId;
       }
     } else {
       prevRootSpanIdRef.current = null;
     }
-  }, [spanTree]);
+  }, [spanTree, initialSpanId]);
   
   // Initialize selected span to the root span when tree is loaded (only if nothing selected)
   useEffect(() => {

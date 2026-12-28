@@ -219,9 +219,20 @@ export const isRootSpan = (span: Span): boolean => {
 };
 
 
-interface SpanTree {
+export interface SpanTree {
   span: Span;
   children: SpanTree[];
+}
+
+/** Span IDs from the tree root down to spanId (inclusive), or [] if it is not in the tree. */
+export function findSpanPath(tree: SpanTree, spanId: string): string[] {
+  const id = getSpanId(tree.span);
+  if (id === spanId) return [id];
+  for (const child of tree.children) {
+    const path = findSpanPath(child, spanId);
+    if (path.length) return [id, ...path];
+  }
+  return [];
 }
 
 /**

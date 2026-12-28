@@ -189,7 +189,7 @@ const AppRoutes: React.FC = () => {
         }
       />
       <Route
-        path="/organisation/:organisationId/traces/:traceId"
+        path="/organisation/:organisationId/traces/:traceId/spans?/:spanId?"
         element={
           <ProtectedRoute>
             <TraceDetailsPage />
