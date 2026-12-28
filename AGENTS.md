@@ -53,11 +53,10 @@ Avoid **bold** and *italics* - plain text is usually better.
 Avoid opaque references - prefer references with a keyword or tagline.
 
 ## Git
+Commit to git when a notable block of work has been done.
 
 For significant new features or refactors, create a feature branch for the work.
 Minor edits and bug fixes do not need a branch.
-
-Commit to git when a notable block of work has been done.
 
 ## Server Access
 

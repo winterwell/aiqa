@@ -13,7 +13,7 @@ import { AiqaApiClient } from './client.js';
 import { discoverIssuer, loadOAuthConfig, type OAuthState } from './oauth.js';
 
 const SERVER_NAME = 'aiqa-mcp-server';
-const SERVER_VERSION = '0.9.2';
+const SERVER_VERSION = '0.9.3';
 
 // Get configuration from environment variables
 const API_BASE_URL = process.env.AIQA_API_BASE_URL || 'http://localhost:4318';

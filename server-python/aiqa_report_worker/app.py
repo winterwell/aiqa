@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 
 from aiqa_report_worker.analysis import run_embedding_analysis
 
-app = FastAPI(title="AIQA Report Worker", version="0.9.2")
+app = FastAPI(title="AIQA Report Worker", version="0.9.3")
 
 
 class PointModel(BaseModel):
