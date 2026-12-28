@@ -1,6 +1,6 @@
 {
   "name": "aiqa-server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "API server for AI QA tracing system",
   "main": "dist/index.js",
   "scripts": {
