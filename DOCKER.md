@@ -39,6 +39,7 @@ Try increasing the memory Docker has
 - `server`: Fastify backend API — from the host, HTTP **4418** → container `SERVER_PORT` (default 4318), gRPC **4417** → `GRPC_PORT` (default 4317). Sets `REPORT_WORKER_URL` to the report worker automatically.
 - `mcp`: MCP HTTP/SSE server for Cursor / Claude Code — host **4419** → `MCP_PORT` (default 4319); calls the API at `http://server:<SERVER_PORT>` inside the compose network.
 - `nginx`: React frontend (port 4000)
+- `retention`: deletes old spans daily. See Data retention below.
 
 **Browser vs compose:** The webapp build defaults `VITE_AIQA_SERVER_URL` to `http://localhost:4318`. On the host, the API is published on **4418** by default, so for local Docker builds either pass `VITE_AIQA_SERVER_URL=http://localhost:4418` as a build arg for `nginx`, or use a reverse proxy that exposes the API on 4318.
 TODO can we simplify this?? Why not use 4318 everywhere??
@@ -62,6 +63,23 @@ VITE_AUTH0_AUDIENCE=your-auth0-audience
 
 # Optional: Change server port (must match VITE_AIQA_SERVER_URL port)
 SERVER_PORT=4418
+```
+
+## Data retention
+
+The `retention` service deletes old spans, once at startup and then every 24 hours. Deletion is permanent.
+
+- Spans are kept for 90 days by default.
+- To change that, set `RETENTION_DAYS_DEFAULT` in `.env` in the `aiqa/` directory. Use 0 for no default clean-up.
+- An organisation's own retention period, if set, always wins. Set it at `/organisation/{orgId}/admin` in the webapp.
+- This includes spans from experiments. The separate experiment retention setting is not used yet.
+
+To see what was deleted: `docker compose logs retention`
+
+If you run the server image without compose, nothing is deleted automatically. Set `RETENTION_DAYS_DEFAULT` on the server container (otherwise plan defaults apply, and the free plan is only 7 days), then schedule this on the host, e.g. with cron:
+
+```bash
+docker exec <server-container> node dist/scripts/delete-old-spans.js
 ```
 
 ## AWS Deployment

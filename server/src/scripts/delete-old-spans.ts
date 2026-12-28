@@ -9,12 +9,13 @@
  * Environment variables:
  *   - DATABASE_URL or PGHOST/PGDATABASE/etc (PostgreSQL connection)
  *   - ELASTICSEARCH_URL (default: http://localhost:9200)
+ *   - RETENTION_DAYS_DEFAULT (optional) days for organisations without their own setting, instead of the plan default. 0 = keep.
  * 
  * The script:
  *   1. Connects to PostgreSQL and Elasticsearch
  *   2. Gets all organisations
  *   3. For each organisation, gets its OrganisationAccount (with subscription info)
- *   4. Uses retention_period_days from account, falling back to subscription defaults
+ *   4. Uses retention_period_days from account, falling back to RETENTION_DAYS_DEFAULT, then subscription defaults
  *   5. Deletes spans older than the retention period
  *   6. Uses end (or start if end is missing) to determine span age
  */
@@ -22,13 +23,15 @@
 import dotenv from 'dotenv';
 import { initPool, listOrganisations, getOrganisationAccountByOrganisation, closePool } from '../db/db_sql.js';
 import { initClient, deleteOldSpans, closeClient } from '../db/db_es.js';
-import { getOrganisationThreshold } from '../common/subscription_defaults.js';
+import { getRetentionDays, getRetentionDaysEnv } from '../retention.js';
 
 dotenv.config();
 
 async function main() {
   const pgConnectionString = process.env.DATABASE_URL;
   const esUrl = process.env.ELASTICSEARCH_URL || 'http://localhost:9200';
+
+  getRetentionDaysEnv(); // stop now if the setting is invalid
 
   console.log('Initializing connections...');
   initPool(pgConnectionString);
@@ -46,20 +49,14 @@ async function main() {
       // Get OrganisationAccount which contains subscription and retention_period_days
       const account = await getOrganisationAccountByOrganisation(org.id);
       
-      if (!account) {
-        console.log(`Skipping organisation ${org.id} (${org.name || 'unnamed'}) - no account found`);
-        continue;
-      }
-
-      // Get retention period, falling back to subscription defaults
-      const retentionDays = getOrganisationThreshold(account, 'retentionPeriodDays');
+      const retentionDays = getRetentionDays(account);
       
       if (retentionDays === null) {
         console.log(`Skipping organisation ${org.id} (${org.name || 'unnamed'}) - no retention period available`);
         continue;
       }
 
-      console.log(`Processing organisation ${org.id} (${org.name || 'unnamed'}) - retention: ${retentionDays} days (subscription: ${account.subscription.type})`);
+      console.log(`Processing organisation ${org.id} (${org.name || 'unnamed'}) - retention: ${retentionDays} days (subscription: ${account?.subscription?.type ?? 'no account'})`);
 
       try {
         const deleted = await deleteOldSpans(org.id, retentionDays);

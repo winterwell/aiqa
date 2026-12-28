@@ -153,7 +153,7 @@ redis-cli ping
 
 ## Span Retention
 
-The server supports automatic deletion of old spans based on organisation retention periods. Each organisation can set a `retention_period_days` field (defaults to 20 days if not set).
+The server supports automatic deletion of old spans based on organisation retention periods. Each organisation can set a `retention_period_days` field (if not set, the `RETENTION_DAYS_DEFAULT` env var is used, or else the default for their plan - see `src/common/subscriptions.ts`).
 
 ### Running the Retention Script
 
@@ -185,12 +185,12 @@ Or if using pnpm:
 
 **Note:** Make sure the script has access to the same environment variables (`.env` file or system environment) as the main server, including `DATABASE_URL` (or `PGHOST`/`PGDATABASE`/etc) and `ELASTICSEARCH_URL`.
 
-TODO is this setup for Dockerfile.server servers?
+**Docker:** This is done by the `retention` service in `docker-compose.yml`. See Data retention in [DOCKER.md](../DOCKER.md).
 
 ### How It Works
 
 1. Connects to PostgreSQL to fetch all organisations
-2. For each organisation, uses `retention_period_days` (default: 20 days)
+2. For each organisation, uses `retention_period_days` (or `RETENTION_DAYS_DEFAULT`, or the default for their plan)
 3. Deletes spans in Elasticsearch where:
    - The span belongs to the organisation
    - The span's `end` (or `start` if `end` is missing) is older than the retention period

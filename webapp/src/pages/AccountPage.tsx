@@ -373,12 +373,14 @@ const AccountPage: React.FC = () => {
 									<strong>Retention Period:</strong>{' '}
 									{(() => {
 										const currentValue = account.retentionPeriodDays;
-										const defaultValue = getSubscriptionDefault('retentionPeriodDays');
+										// The server can override the plan default. null means spans are kept indefinitely.
+										const serverDefault: number | null | undefined = usage?.retentionDaysDefault;
+										const defaultValue = serverDefault === undefined ? getSubscriptionDefault('retentionPeriodDays') : serverDefault ?? undefined;
 										const displayValue = currentValue ?? defaultValue;
 										const isCustom = currentValue !== undefined && currentValue !== null && defaultValue !== undefined && currentValue !== defaultValue;
 										
 										if (displayValue === undefined) {
-											return 'Not set';
+											return serverDefault === null ? 'No limit' : 'Not set';
 										}
 										
 										return (

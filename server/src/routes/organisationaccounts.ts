@@ -10,6 +10,7 @@ import {
 import { authenticate, AuthenticatedRequest, checkAccess, isSuperAdmin } from '../server_auth.js';
 import { checkRateLimit } from '../rate_limit.js';
 import { getOrganisationThreshold } from '../common/subscription_defaults.js';
+import { getDefaultRetentionDays } from '../retention.js';
 
 /**
  * Register organisation account endpoints with Fastify
@@ -192,6 +193,14 @@ export async function registerOrganisationAccountRoutes(fastify: FastifyInstance
     // Get account to determine rate limit
     const account = await getOrganisationAccountByOrganisation(organisationId);
     const rateLimitPerHour = account ? getOrganisationThreshold(account, 'rateLimitPerHour') ?? 1000 : 1000;
+
+    // null means spans are kept indefinitely. Left undefined if the server setting is invalid.
+    let retentionDaysDefault: number | null | undefined;
+    try {
+      retentionDaysDefault = getDefaultRetentionDays(account);
+    } catch (error: any) {
+      request.log.error(error.message);
+    }
     
     // Get current usage from Redis
     const rateLimitResult = await checkRateLimit(organisationId, rateLimitPerHour);
@@ -207,6 +216,7 @@ export async function registerOrganisationAccountRoutes(fastify: FastifyInstance
         available: false,
         rateLimitHitsLast24h: hits.last24h,
         rateLimitHitsLast7d: hits.last7d,
+        retentionDaysDefault,
       };
     }
     
@@ -221,6 +231,7 @@ export async function registerOrganisationAccountRoutes(fastify: FastifyInstance
       available: true,
       rateLimitHitsLast24h: hits.last24h,
       rateLimitHitsLast7d: hits.last7d,
+      retentionDaysDefault,
     };
   });
 }

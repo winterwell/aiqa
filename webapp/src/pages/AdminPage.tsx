@@ -285,7 +285,7 @@ const AdminPage: React.FC = () => {
                     prop="retentionPeriod"
                     type="number"
                     placeholder="Enter retention period"
-                    help="Leave empty to use subscription default. Set a custom value to override."
+                    help="Leave empty to use the default. Set a custom value to override."
                     onChange={rerender}
                   />
                 </FormGroup>
