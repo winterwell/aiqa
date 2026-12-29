@@ -1,5 +1,5 @@
 import React from 'react';
-import { Row, Col } from 'reactstrap';
+import { Row, Col, Nav, NavItem, NavLink } from 'reactstrap';
 import { Span } from '../common/types';
 import { getSpanId } from '../common/types/Span.js';
 import { getDurationMs, durationString, SpanTree } from '../utils/span-utils';
@@ -8,86 +8,9 @@ import SpanFilterBar from './SpanFilterBar';
 import ExpandCollapseControl from './generic/ExpandCollapseControl';
 import CopyButton from './generic/CopyButton';
 import { truncate } from '../common/utils/miscutils';
-import ChatMessage from '../common/types/ChatMessage';
+import { getSpanSummary, hasTurnStory } from '../utils/turn-story';
+import TurnStoryView from './TurnStoryView';
 import { ArrowsOutIcon, ArrowsInIcon } from '@phosphor-icons/react';
-
-// Helper function to extract message text from output, recursing up to depth 2
-function extractMessageFromOutput(output: any, depth: number = 0): string | ChatMessage | null {
-  if (depth > 2 || output === null || output === undefined) {
-    return null;
-  }
-
-  // Direct string message
-  if (typeof output === 'string') {
-    return output;
-  }
-
-    // Check for {role, content} format
-    if (typeof output === 'object' && output.role && output.content) {
-      return output as ChatMessage;
-    }
-
-  if (typeof output === 'object') {
-    // Check for direct message property
-    if (typeof output.message === 'string') {
-      return output.message;
-    }
-
-    // Check for choices[0].message.content format (OpenAI style)
-    if (Array.isArray(output.choices) && output.choices.length > 0) {
-      const message = output.choices[0].message;
-      if (message && message.content) {
-        if (typeof message.content === 'string') {
-          return message.content;
-        }
-        // Recurse into content if it's an array
-        if (Array.isArray(message.content) && message.content.length === 1) {
-          return extractMessageFromOutput(message.content[0], depth + 1);
-        }
-      }
-    }
-
-    // If it's an array with one item, recurse into it
-    if (Array.isArray(output) && output.length === 1) {
-      return extractMessageFromOutput(output[0], depth + 1);
-    }
-
-    // Recurse into object properties
-    if (depth < 2) {
-      for (const key of ['content', 'message', 'text', 'response', 'output']) {
-        if (output[key] !== undefined) {
-          const result = extractMessageFromOutput(output[key], depth + 1);
-          if (result) return result;
-        }
-      }
-    }
-  }
-
-  return null;
-}
-
-/** Helper function to get spanSummary from a span, checking output first, then child spans */
-function getSpanSummary(span: Span, children: SpanTree[]): string | ChatMessage | null  {
-  const spanAny = span as any;
-  const output = spanAny.attributes?.output;
-
-  // First, try to extract message from output
-  if (output) {
-    const message = extractMessageFromOutput(output);
-    if (message) {
-      return message;
-    }
-  }
-  // If no summary from output, check child spans
-  for (const child of children) {
-    const childSummary = getSpanSummary(child.span, child.children);
-    if (childSummary) {
-      return childSummary;
-    }
-  }
-
-  return null;
-}
 
 interface TreeState {
   selectedSpanId: string | null;
@@ -159,7 +82,7 @@ function SpanTreeViewer({
           isExpanded={isExpanded}
           onToggle={() => treeState.onToggleExpanded(spanId)}
         />
-       <SpanTreeItem span={span} children={children} treeState={treeState} config={config} />
+       <SpanTreeItem node={spanTree} treeState={treeState} config={config} />
       </div>
       {isExpanded && shownChildren.length > 0 && (
         <div>
@@ -180,7 +103,8 @@ function SpanTreeViewer({
   );
 }
 
-function SpanTreeItem({ span, children, treeState, config }: { span: Span; children: SpanTree[]; treeState: TreeState; config: TreeViewConfig }) {
+function SpanTreeItem({ node, treeState, config }: { node: SpanTree; treeState: TreeState; config: TreeViewConfig }) {
+  const { span } = node;
   const isSelected = treeState.selectedSpanId === getSpanId(span);
   const spanId = getSpanId(span);
   const handleSelect = (e: React.MouseEvent) => {
@@ -188,7 +112,7 @@ function SpanTreeItem({ span, children, treeState, config }: { span: Span; child
     e.stopPropagation();
     treeState.onSelectSpan(spanId);
   };
-  const spanSummary = getSpanSummary(span, children);
+  const spanSummary = getSpanSummary(node);
 
   // Bring a deep-linked span into view when it first appears
   const itemRef = React.useRef<HTMLDivElement>(null);
@@ -210,8 +134,7 @@ function SpanTreeItem({ span, children, treeState, config }: { span: Span; child
   onClick={handleSelect}
 >									
   {span.name && <div>{span.name}</div>}
-  <SpanSummary spanSummary={spanSummary} />
-  <div><small>Span ID: {spanId}</small></div>
+  {spanSummary && <div style={{ fontSize: '0.9em', color: '#666', marginTop: '2px' }}>{truncate(spanSummary, 60)}</div>}
   <div><small>Duration: <span>{durationString(getDurationMs(span), config.durationUnit)}</span></small></div>
   <div style={{ position: 'absolute', right: '20px', top: '10px', display: 'flex', gap: '5px', alignItems: 'center' }}>
     <CopyButton content={span} logToConsole size="xs" />
@@ -220,13 +143,35 @@ function SpanTreeItem({ span, children, treeState, config }: { span: Span; child
 );
 }
 
-function SpanSummary({ spanSummary }: { spanSummary: string | ChatMessage | null }) {
-  if (!spanSummary) return null;
-  if (typeof spanSummary === 'object') {
-    const message = typeof spanSummary.content === 'string' ? spanSummary.content : JSON.stringify(spanSummary.content);
-    return <div style={{ fontSize: '0.9em', color: '#666', marginTop: '2px' }}>{truncate(message, 60)}</div>;
+/** The tree node holding this span. By object, as a virtual root has the same ID as a real span. */
+function findNode(tree: SpanTree, span: Span): SpanTree | null {
+  if (tree.span === span) return tree;
+  for (const child of tree.children) {
+    const found = findNode(child, span);
+    if (found) return found;
   }
-  return <div style={{ fontSize: '0.9em', color: '#666', marginTop: '2px' }}>{truncate(spanSummary, 60)}</div>;
+  return null;
+}
+
+/** For an agent turn, tabs for the turn story (the default) and the span details. Otherwise just the span details. */
+function RightPanel({ node, onSelectSpan, children }:
+  { node: SpanTree | null; onSelectSpan: (spanId: string) => void; children: React.ReactNode }) {
+  /** The span the user chose the Span tab for, so that other turns still open on the Turn tab */
+  const [spanTabFor, setSpanTabFor] = React.useState<SpanTree['span'] | null>(null);
+  const isTurn = React.useMemo(() => !!node && hasTurnStory(node), [node]);
+  if (!node || !isTurn) return <>{children}</>;
+  const showTurn = spanTabFor !== node.span;
+  return (
+    <>
+      <Nav tabs className="mb-3">
+        <NavItem><NavLink href="#" active={showTurn} onClick={e => { e.preventDefault(); setSpanTabFor(null); }}>Turn</NavLink></NavItem>
+        <NavItem><NavLink href="#" active={!showTurn} onClick={e => { e.preventDefault(); setSpanTabFor(node.span); }}>Span</NavLink></NavItem>
+      </Nav>
+      {showTurn
+        ? <TurnStoryView key={getSpanId(node.span)} turn={node} onSelectSpan={onSelectSpan} />
+        : children}
+    </>
+  );
 }
 
 export default function TraceDetailsContent({
@@ -306,12 +251,17 @@ export default function TraceDetailsContent({
           )}
         </Col>
         <Col md={8} style={{ minWidth: 0, maxHeight: '100vh', overflowY: 'auto' }}>
-          <h3>Span Details: {selectedSpan?.name || treeState.selectedSpanId}</h3>
-          {selectedSpan ? (
-            <SpanDetails span={selectedSpan} traceSpans={traceSpans} organisationId={organisationId} datasets={datasets} />
-          ) : (
-            <div>Select a span to view details</div>
-          )}
+          <RightPanel
+            node={selectedSpan && spanTree ? findNode(spanTree, selectedSpan) : null}
+            onSelectSpan={treeState.onSelectSpan}
+          >
+            <h3>Span Details: {selectedSpan?.name || treeState.selectedSpanId}</h3>
+            {selectedSpan ? (
+              <SpanDetails span={selectedSpan} traceSpans={traceSpans} organisationId={organisationId} datasets={datasets} />
+            ) : (
+              <div>Select a span to view details</div>
+            )}
+          </RightPanel>
         </Col>
       </Row>
       <Row style={{ margin: 0, maxWidth: '100%' }}>
