@@ -5,7 +5,7 @@ import { Alert, Row, Col } from 'reactstrap';
 import { listDatasets, getExperiment } from '../api';
 import { Span } from '../common/types';
 import { getSpanId, getTraceId, getParentSpanId, getTotalTokens } from '../common/types/Span.js';
-import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, findRootSpans, isRootSpan } from '../utils/span-utils';
+import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, findRootSpans, isRootSpan, getDisplayError } from '../utils/span-utils';
 import { getSpanInput, getSpanOutput } from '../common/span-content';
 import { useToast } from '../utils/toast';
 import LoadingSpinner from '../components/generic/LoadingSpinner';
@@ -232,9 +232,9 @@ const TraceDetailsPage: React.FC = () => {
   const {
     selectedSpanId,
     expandedSpanIds,
-    filterInput,
-    debouncedFilter,
-    setFilterInput,
+    filter,
+    updateFilter,
+    visibleNodes,
     toggleExpanded,
     handleSelectSpan,
   } = useSpanTreeState(spanTree, spanId);
@@ -320,11 +320,7 @@ const TraceDetailsPage: React.FC = () => {
           onSelectSpan: handleSelectSpan,
           onToggleExpanded: toggleExpanded,
         }}
-        filterState={{
-          filterInput,
-          debouncedFilter,
-          onFilterChange: setFilterInput,
-        }}
+        filterState={{ filter, updateFilter, visibleNodes }}
         durationUnit={durationUnit}
         onSpanUpdate={handleSpanUpdate}
         SpanDetails={SpanDetails}
@@ -391,23 +387,6 @@ function FullJson({ json }: { json: any }) {
 		  )}
 		</div>
 	  )
-}
-
-/** Display string for span error: status.message when status is ERROR, or exception info from attributes. */
-function getDisplayError(span: Span): string | undefined {
-	const spanAny = span as any;
-	const status = spanAny?.status;
-	const attrs = spanAny?.attributes;
-	// OTel SpanStatusCode: UNSET=0, OK=1, ERROR=2
-	if (status?.code === 2 && status?.message) return status.message;
-	if (attrs) {
-		const msg = attrs['exception.message'];
-		if (typeof msg === 'string' && msg) return msg;
-		const type = attrs['exception.type'];
-		if (typeof type === 'string' && type) return type;
-	}
-	if (status?.code === 2) return 'Error';
-	return undefined;
 }
 
 function SpanDetails({ span, traceSpans, organisationId, datasets }: SpanDetailsProps) {

@@ -1,19 +1,15 @@
 import React from 'react';
-import { Row, Col, Input, Button } from 'reactstrap';
+import { Row, Col } from 'reactstrap';
 import { Span } from '../common/types';
 import { getSpanId } from '../common/types/Span.js';
-import { getDurationMs, durationString, getStartTime } from '../utils/span-utils';
+import { getDurationMs, durationString, SpanTree } from '../utils/span-utils';
+import { sortNodes, SpanFilter } from '../utils/span-filter';
+import SpanFilterBar from './SpanFilterBar';
 import ExpandCollapseControl from './generic/ExpandCollapseControl';
 import CopyButton from './generic/CopyButton';
 import { truncate } from '../common/utils/miscutils';
 import ChatMessage from '../common/types/ChatMessage';
 import { ArrowsOutIcon, ArrowsInIcon } from '@phosphor-icons/react';
-
-
-interface SpanTree {
-  span: Span;
-  children: SpanTree[];
-}
 
 // Helper function to extract message text from output, recursing up to depth 2
 function extractMessageFromOutput(output: any, depth: number = 0): string | ChatMessage | null {
@@ -93,13 +89,6 @@ function getSpanSummary(span: Span, children: SpanTree[]): string | ChatMessage 
   return null;
 }
 
-// Helper function for filter matching
-function treeMatchesFilter(tree: SpanTree, filterLower: string): boolean {
-  const name = tree.span?.name || "";
-  if (name.toLowerCase().includes(filterLower)) return true;
-  return tree.children.some(child => treeMatchesFilter(child, filterLower));
-}
-
 interface TreeState {
   selectedSpanId: string | null;
   expandedSpanIds: Set<string>;
@@ -108,9 +97,10 @@ interface TreeState {
 }
 
 interface FilterState {
-  filterInput: string;
-  debouncedFilter: string;
-  onFilterChange: (value: string) => void;
+  filter: SpanFilter;
+  updateFilter: (change: Partial<SpanFilter>) => void;
+  /** Tree nodes which pass the filter, or null if there is no filter */
+  visibleNodes: Set<SpanTree> | null;
 }
 
 export interface SpanDetailsProps {
@@ -141,7 +131,8 @@ interface TraceDetailsContentProps {
  */
 interface TreeViewConfig {
   durationUnit: 'ms' | 's' | 'm' | 'h' | 'd' | null | undefined;
-  filter?: string;
+  visibleNodes: Set<SpanTree> | null;
+  sort: SpanFilter['sort'];
   onSpanUpdate?: (span: Span) => void;
 }
 
@@ -157,57 +148,22 @@ function SpanTreeViewer({
   const { span, children } = spanTree;
   const spanId = getSpanId(span);
   const isExpanded = treeState.expandedSpanIds.has(spanId);
-  const isSelected = treeState.selectedSpanId === spanId;
-  
-  // Filter matching logic - treat undefined/empty/whitespace as no filter
-  const hasFilter = Boolean(config.filter && config.filter.trim().length > 0);
-  const filterLower = hasFilter ? config.filter!.toLowerCase().trim() : '';
-  
-  // Apply filtering if filter is active
-  let shouldShow = true;
-  let filteredChildren = children;
-  
-  if (hasFilter) {
-    const matchesFilter = span.name?.toLowerCase().includes(filterLower);
-    const hasMatchingDescendant = children.some(child => treeMatchesFilter(child, filterLower));
-    
-    // Only show this node if it matches or has a matching descendant
-    shouldShow = matchesFilter || hasMatchingDescendant;
-    
-    // Filter children:
-    // - If this node matches: show ALL children (full context)
-    // - If this node doesn't match but has matching descendants: only show children on path to matches
-    if (shouldShow) {
-      filteredChildren = matchesFilter 
-        ? children  // Show all children when parent matches
-        : children.filter(child => treeMatchesFilter(child, filterLower)); // Only show path to matches
-    }
-  }
-  
-  if (!shouldShow) return null;
-
-  // sort children by start time ??
-  filteredChildren = filteredChildren.sort((a, b) => a.span.start - b.span.start);
-
-  const handleSelect = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    treeState.onSelectSpan(spanId);
-  };
+  const { visibleNodes, sort } = config;
+  const shownChildren = sortNodes(visibleNodes ? children.filter(kid => visibleNodes.has(kid)) : children, sort);
 
   return (
     <div style={{ marginLeft: '20px', marginTop: '5px', borderLeft: '2px solid #ccc', paddingLeft: '10px' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginBottom: '5px' }}>
         <ExpandCollapseControl 
-          hasChildren={children.length > 0}
+          hasChildren={shownChildren.length > 0}
           isExpanded={isExpanded}
           onToggle={() => treeState.onToggleExpanded(spanId)}
         />
        <SpanTreeItem span={span} children={children} treeState={treeState} config={config} />
       </div>
-      {isExpanded && filteredChildren.length > 0 && (
+      {isExpanded && shownChildren.length > 0 && (
         <div>
-          {filteredChildren.map(kid => {
+          {shownChildren.map(kid => {
             const kidSpanId = getSpanId(kid.span);
             return (
               <SpanTreeViewer 
@@ -334,27 +290,16 @@ export default function TraceDetailsContent({
             </button>
             </div>
           </div>
-          <div style={{ marginBottom: '10px' }}>
-            <Input
-              type="text"
-              placeholder="Filter by span name..."
-              value={filterState.filterInput}
-              onChange={(e) => filterState.onFilterChange(e.target.value)}
-              style={{ marginBottom: '5px' }}
-            />
-            {filterState.filterInput && (
-              <small className="text-muted">
-                {filterState.debouncedFilter ? 'Filtering...' : 'Type to filter (debounced)'}
-              </small>
-            )}
-          </div>
-          {spanTree && (
+          <SpanFilterBar filter={filterState.filter} onChange={filterState.updateFilter} />
+          {filterState.visibleNodes?.size === 0 && <p className="text-muted">No spans match the filter.</p>}
+          {spanTree && filterState.visibleNodes?.size !== 0 && (
             <SpanTreeViewer
               spanTree={spanTree}
               treeState={treeState}
               config={{
                 durationUnit,
-                filter: filterState.debouncedFilter || undefined,
+                visibleNodes: filterState.visibleNodes,
+                sort: filterState.filter.sort,
                 onSpanUpdate,
               }}
             />

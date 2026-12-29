@@ -1,33 +1,29 @@
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { getSpanId } from '../common/types/Span.js';
 import { SpanTree, findSpanPath } from '../utils/span-utils';
+import { DEFAULT_SPAN_FILTER, findVisibleNodes, SpanFilter } from '../utils/span-filter';
 
 /**
- * Hook for managing span tree state: selection, expansion, and filtering.
+ * Hook for managing span tree state: selection, expansion, filtering, and sorting.
  * @param initialSpanId Span to select and reveal on load (e.g. from a deep link). Defaults to the root span.
  */
 export function useSpanTreeState(spanTree: SpanTree | null, initialSpanId?: string) {
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(initialSpanId ?? null);
   const [expandedSpanIds, setExpandedSpanIds] = useState<Set<string>>(new Set());
-  const [filterInput, setFilterInput] = useState('');
-  const [debouncedFilter, setDebouncedFilter] = useState('');
-  const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const [filter, setFilter] = useState<SpanFilter>(DEFAULT_SPAN_FILTER);
+  const [debouncedText, setDebouncedText] = useState('');
 
-  // Debounce filter input (500ms delay)
+  // Debounce the filter text (500ms delay)
   useEffect(() => {
-    if (debounceTimerRef.current) {
-      clearTimeout(debounceTimerRef.current);
-    }
-    debounceTimerRef.current = setTimeout(() => {
-      setDebouncedFilter(filterInput);
-    }, 500);
+    const timer = setTimeout(() => setDebouncedText(filter.text), 500);
+    return () => clearTimeout(timer);
+  }, [filter.text]);
 
-    return () => {
-      if (debounceTimerRef.current) {
-        clearTimeout(debounceTimerRef.current);
-      }
-    };
-  }, [filterInput]);
+  /** null if there is no filter */
+  const { field, errors, feedback } = filter;
+  const visibleNodes = useMemo(
+    () => spanTree && findVisibleNodes(spanTree, { text: debouncedText, field, errors, feedback }),
+    [spanTree, debouncedText, field, errors, feedback]);
 
   // Track the previous root span ID to detect when tree changes
   const prevRootSpanIdRef = useRef<string | null>(null);
@@ -55,48 +51,11 @@ export function useSpanTreeState(spanTree: SpanTree | null, initialSpanId?: stri
     }
   }, [spanTree, selectedSpanId]);
 
-  // Auto-expand nodes that contain matching spans when filter is applied
+  // Open the tree to reveal matching spans when a filter is applied
   useEffect(() => {
-    if (!debouncedFilter || !spanTree) return;
-
-    const filterLower = debouncedFilter.toLowerCase().trim();
-    if (!filterLower) return;
-
-    const spansToExpand = new Set<string>();
-
-    // Recursively find matching nodes and expand all nodes on path to matches
-    function findMatchesAndExpandPath(tree: SpanTree, pathFromRoot: string[]): boolean {
-      const spanId = getSpanId(tree.span);
-      const currentPath = [...pathFromRoot, spanId];
-
-      const spanName = tree.span?.name?.toLowerCase() || "";
-      const matches = spanName.includes(filterLower);
-
-      // Check if any descendant matches
-      let hasMatchingDescendant = false;
-      for (const child of tree.children) {
-        if (findMatchesAndExpandPath(child, currentPath)) {
-          hasMatchingDescendant = true;
-        }
-      }
-
-      // If this node matches or has a matching descendant, expand the entire path from root
-      if (matches || hasMatchingDescendant) {
-        // Expand all nodes in the path from root to this node (including this node)
-        currentPath.forEach(id => spansToExpand.add(id));
-      }
-
-      return matches || hasMatchingDescendant;
-    }
-
-    findMatchesAndExpandPath(spanTree, []);
-
-    setExpandedSpanIds(prev => {
-      const next = new Set(prev);
-      spansToExpand.forEach(id => next.add(id));
-      return next;
-    });
-  }, [debouncedFilter, spanTree]);
+    if (!visibleNodes) return;
+    setExpandedSpanIds(prev => new Set([...prev, ...Array.from(visibleNodes, node => getSpanId(node.span))]));
+  }, [visibleNodes]);
 
   const toggleExpanded = useCallback((spanId: string) => {
     setExpandedSpanIds(prev => {
@@ -106,6 +65,10 @@ export function useSpanTreeState(spanTree: SpanTree | null, initialSpanId?: stri
     });
   }, []);
 
+  const updateFilter = useCallback((change: Partial<SpanFilter>) => {
+    setFilter(prev => ({ ...prev, ...change }));
+  }, []);
+
   const handleSelectSpan = useCallback((spanId: string) => {
     setSelectedSpanId(spanId);
   }, []);
@@ -113,9 +76,9 @@ export function useSpanTreeState(spanTree: SpanTree | null, initialSpanId?: stri
   return {
     selectedSpanId,
     expandedSpanIds,
-    filterInput,
-    debouncedFilter,
-    setFilterInput,
+    filter,
+    updateFilter,
+    visibleNodes,
     toggleExpanded,
     handleSelectSpan,
   };

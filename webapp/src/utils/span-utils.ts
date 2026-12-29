@@ -214,6 +214,23 @@ function toNumber(value: unknown): number | null {
   return null;
 }
 
+/** Display string for span error: status.message when status is ERROR, or exception info from attributes. */
+export function getDisplayError(span: Span): string | undefined {
+	const spanAny = span as any;
+	const status = spanAny?.status;
+	const attrs = spanAny?.attributes;
+	// OTel SpanStatusCode: UNSET=0, OK=1, ERROR=2
+	if (status?.code === 2 && status?.message) return status.message;
+	if (attrs) {
+		const msg = attrs['exception.message'];
+		if (typeof msg === 'string' && msg) return msg;
+		const type = attrs['exception.type'];
+		if (typeof type === 'string' && type) return type;
+	}
+	if (status?.code === 2) return 'Error';
+	return undefined;
+}
+
 /** Stop waiting for a root span if nothing has finished for this long. Then the client has probably crashed. */
 const IN_PROGRESS_LIMIT_MS = 10 * 60 * 1000;
 

@@ -66,3 +66,28 @@ it('says so if there are no spans', async () => {
   await openPage([]);
   expect(document.body.textContent).toContain('No spans found');
 });
+
+it('filters and sorts the span tree', async () => {
+  const now = Date.now();
+  await openPage([
+    span('root'),
+    { ...span('quick', 'root'), start: now - 900, end: now - 800 },
+    { ...span('slow', 'root'), start: now - 700, end: now },
+    { ...span('failed', 'quick'), status: { code: 2 } },
+  ]);
+  const click = (label: string) => act(async () => document.querySelector<HTMLElement>(`[aria-label^="${label}"]`)!.click());
+  const treeText = () => document.querySelector('.col-md-4')!.textContent!;
+  expect(treeText().indexOf('name-quick')).toBeLessThan(treeText().indexOf('name-slow'));
+
+  await click('Sort by duration');
+  expect(treeText().indexOf('name-slow')).toBeLessThan(treeText().indexOf('name-quick'));
+
+  expect(treeText()).not.toContain('name-failed'); // collapsed
+  await click('Only errors');
+  expect(treeText()).toContain('name-failed');
+  expect(treeText()).not.toContain('name-slow');
+
+  await click('Only errors');
+  await click('Only feedback');
+  expect(treeText()).toContain('No spans match');
+});
