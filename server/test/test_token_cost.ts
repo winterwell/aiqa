@@ -73,3 +73,32 @@ tap.test('addTokenCost', t => {
 	);
 	t.end();
 });
+
+tap.test('getTokenCostEntry - local Ollama models are free, cloud models are not', t => {
+	const local = getTokenCostEntry('ollama', 'llama3.2:3b');
+	t.equal(local.input_Mtkn, 0);
+	t.equal(local.output_Mtkn, 0);
+	t.equal(local.fallback, undefined);
+	t.equal(getTokenCostEntry('ollama', 'gpt-oss:120b-cloud').fallback, true);
+	t.equal(getTokenCostEntry('ollama', 'glm-4.6:cloud').fallback, true);
+	t.end();
+});
+
+tap.test('addTokenCost keeps a valid cost from the client', t => {
+	const costFor = (cost: any) => {
+		const span = { attributes: {
+			'gen_ai.provider.name': 'openai',
+			'gen_ai.request.model': 'gpt-4o',
+			'gen_ai.usage.input_tokens': 1_000_000,
+			'gen_ai.cost.usd': cost,
+		} } as any;
+		addTokenCost(span);
+		return span.attributes['gen_ai.cost.usd'];
+	};
+	t.equal(costFor(0), 0, 'zero is a real cost, e.g. a local model');
+	t.equal(costFor(1.5), 1.5);
+	t.equal(costFor('1.5'), 1.5);
+	t.equal(costFor(undefined), 2.5, 'calculated if not set');
+	t.equal(costFor(-1), 2.5, 'calculated if invalid');
+	t.end();
+});

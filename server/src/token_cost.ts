@@ -183,6 +183,13 @@ export function getTokenCostEntry(provider: string | null, model: string | undef
 			if (entry) return entry;
 		}
 	}
+
+	// HACK Local Ollama models match the wildcard row. Cloud models are tagged e.g. `:cloud` or `:120b-cloud`
+	// TODO redo this in a more generic way
+	if (provider === 'ollama' && model && !/[:-]cloud$/i.test(model)) {
+		const entry = costs.get(`ollama-*-${mode}`);
+		if (entry) return entry;
+	}
 	
 	// Fallback to gpt-4o standard
 	const fallbackKey = 'openai-gpt-4o-standard';
@@ -283,10 +290,17 @@ export function calculateCost(
 }
 
 /**
- * Add token cost to a span based on its token usage attributes
+ * Add token cost to a span based on its token usage attributes.
+ * If the client set a cost, that is kept, as the client can know the real price.
  */
 export function addTokenCost(span: Span): void {
 	const attributes = span.attributes || {};
+
+	const clientCost = toNumber(attributes[GEN_AI_COST_USD]);
+	if (clientCost !== undefined && isFinite(clientCost) && clientCost >= 0) {
+		(attributes as any)[GEN_AI_COST_USD] = clientCost; // the client may have sent a string
+		return;
+	}
 	
 	// Get token usage - use toNumber without default to handle string values and distinguish undefined from 0
 	const inputTokens = toNumber(attributes[GEN_AI_USAGE_INPUT_TOKENS]);

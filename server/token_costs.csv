@@ -307,3 +307,6 @@ google,gemini-1.5-pro,standard,1.25,0.625,5.00,0,0
 google,gemini-1.5-flash,standard,0.075,0.0375,0.30,0,0
 google,gemini-pro,standard,0.50,0.25,1.50,0,0
 google,gemini-ultra,standard,20.00,10.00,60.00,0,0
+
+# Ollama: * matches any local model (free). Cloud models (:cloud / -cloud) are not matched.
+ollama,*,standard,0.00,0.00,0.00,0,0
