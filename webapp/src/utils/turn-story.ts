@@ -7,6 +7,8 @@ import type { Span } from '../common/types';
 import { getSpanInput, getSpanOutput } from '../common/span-content';
 import { isFeedbackSpan } from '../common/feedback';
 import { getDisplayError, SpanTree } from './span-utils';
+import {GEN_AI_TOOL_CALL_ID, GEN_AI_TOOL_NAME} from "../common/constants_otel";
+import { space } from '../common/utils/miscutils';
 
 export type StepKind = 'thinking' | 'tool' | 'message' | 'other';
 
@@ -80,12 +82,12 @@ function oneLine(text: string, max = 100): string {
 }
 
 function toolCallId(span: Span): string | undefined {
-  return span.attributes?.['gen_ai.tool.call.id'] as string | undefined;
+  return span.attributes?.[GEN_AI_TOOL_CALL_ID] as string | undefined;
 }
 
 export function getStepKind(span: Span): StepKind {
   const attrs: any = span.attributes ?? {};
-  if (toolCallId(span) || attrs['gen_ai.tool.name']) return 'tool';
+  if (toolCallId(span) || attrs[GEN_AI_TOOL_NAME]) return 'tool';
   if (attrs['gen_ai.content.type'] === 'thinking') return 'thinking';
   if (messageText(attrs['gen_ai.output.messages'])) return 'message';
   return 'other';
@@ -136,7 +138,7 @@ export function getTurnSteps(turn: SpanTree): TurnStep[] {
       step.error ??= error;
       step.input ??= input;
       step.output ??= output;
-      step.name ??= attrs['gen_ai.tool.name'];
+      step.name ??= attrs[GEN_AI_TOOL_NAME];
       step.text = describeArgs(step.input);
       step.result = describeResult(step.output);
     } else {
@@ -200,8 +202,8 @@ export function getTurnStory(turn: SpanTree): TurnStory {
     ask: messageText(getSpanInput(span.attributes), 'user'),
     answer,
     answerSpan: !ownAnswer ? finalMessage?.span : undefined,
-    // The final message is shown as the answer, so leave it out of the steps
-    steps: allSteps.filter(step => step !== finalMessage),
+    // Note: The final message is shown as the answer, but that's in the top summary section, so also include it in the steps
+    steps: allSteps, 
     totalMs,
     thinkingMs: coveredMs(thinking),
     toolMs: coveredMs(tools),
@@ -214,6 +216,7 @@ export function getTurnStory(turn: SpanTree): TurnStory {
 /** Preview text for a row in the span tree. */
 export function getSpanSummary(node: SpanTree): string {
   const attrs = node.span.attributes;
+  // output message?
   const own = messageText(getSpanOutput(attrs));
   if (own) return own;
   if (attrs?.output) return JSON.stringify(attrs.output);
@@ -225,6 +228,16 @@ export function getSpanSummary(node: SpanTree): string {
   for (const child of node.children) {
     const summary = getSpanSummary(child);
     if (summary) return summary;
+  }
+  // input description e.g. tool.call sometimes sets this
+  const input = getSpanInput(attrs);
+  if (input) {
+    if (input.description) return input.description;
+  }
+  // HACK
+  if (attrs[GEN_AI_TOOL_NAME]) {
+    const path = input?.file_path;
+    return space(attrs[GEN_AI_TOOL_NAME], path?.length > 30? "..."+path.substring(path.length-30,path.length) : path);
   }
   return '';
 }

@@ -25,7 +25,7 @@ For an agent turn (a span with thoughts, tool calls or messages below it), the r
 The Turn tab reads like a transcript:
 
 - What was asked, then the final answer
-- Stats: total time, tool calls, errors, and time split into thinking, tools and other
+- Stats: total time, tool calls, errors, time split into thinking, tools and other, tokens and cost
 - One line per step, in time order. A tool call and its result are one step. Sub-agent steps are indented
 - Gaps of 2s or more between steps are shown
 - Click a step to expand it in place, with a link to its span details

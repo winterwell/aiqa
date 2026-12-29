@@ -30,7 +30,7 @@ describe('getTurnStory', () => {
 	});
 
 	it('lists steps in time order, merging a tool call with its result', () => {
-		expect(story.steps.map(s => s.kind)).toEqual(['thinking', 'tool', 'message']);
+		expect(story.steps.map(s => s.kind)).toEqual(['thinking', 'tool', 'message', 'message']);
 		expect(story.steps[1]).toMatchObject({ name: 'Read', text: 'STATE.md', result: '2 lines' });
 	});
 

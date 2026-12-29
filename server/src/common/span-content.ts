@@ -15,7 +15,7 @@ function maybeParseJson(value: unknown): any {
   }
 }
 
-/** Add gen_ai messages to a value which is unset, or is an object without messages. Text and lists are left as they are. */
+/** Hack function. Add gen_ai messages to a value which is unset, or is an object without messages. Text and lists are left as they are. */
 function withMessages(value: any, genaiMessages: unknown): any {
   const canAdd = value === undefined || value === null || (typeof value === 'object' && !Array.isArray(value));
   if (!genaiMessages || !canAdd || value?.messages) return value;

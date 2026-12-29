@@ -1,8 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { Input, Label } from 'reactstrap';
 import { BrainIcon, WrenchIcon, ChatCircleIcon, CircleIcon, CaretRightIcon, CaretDownIcon } from '@phosphor-icons/react';
-import { getSpanId } from '../common/types/Span';
-import { SpanTree, durationString } from '../utils/span-utils';
+import { getSpanId, getTotalTokens } from '../common/types/Span';
+import { SpanTree, durationString, formatCost, prettyNumber } from '../utils/span-utils';
 import { getTurnStory, TurnStep } from '../utils/turn-story';
 import JsonObjectViewer from './generic/JsonObjectViewer';
 import TextWithStructureViewer from './generic/TextWithStructureViewer';
@@ -50,20 +50,7 @@ export default function TurnStoryView({ turn, onSelectSpan }: TurnStoryViewProps
         {isLong && <button className="btn btn-link btn-sm p-0" onClick={() => setShowAllAnswer(!showAllAnswer)}>{showAllAnswer ? 'Show less' : 'Show all'}</button>}
       </div>
 
-      <div className="d-flex flex-wrap column-gap-3 small border-top border-bottom py-2 mb-2">
-        <span>{durationString(story.totalMs)} total</span>
-        <span>{story.toolCalls} tool call{story.toolCalls === 1 ? '' : 's'}</span>
-        <span className={story.errors ? 'text-danger' : undefined}>{story.errors} error{story.errors === 1 ? '' : 's'}</span>
-        <span>thinking {durationString(story.thinkingMs)}</span>
-        <span>tools {durationString(story.toolMs)}</span>
-        <span title="Time not covered by any thinking or tool span, e.g. waiting for the model">other {durationString(story.otherMs)}</span>
-        {steps.some(step => step.kind === 'thinking') && (
-          <Label check className="ms-auto mb-0">
-            <Input type="checkbox" className="me-1" checked={showThinking} onChange={e => setShowThinking(e.target.checked)} />
-            Show thinking
-          </Label>
-        )}
-      </div>
+<TurnSummaryBar story={story} stats={turn.span.stats} steps={steps} showThinking={showThinking} setShowThinking={setShowThinking} />
 
       {steps.map(step => {
         const gap = step.start - previousEnd;
@@ -80,6 +67,31 @@ export default function TurnStoryView({ turn, onSelectSpan }: TurnStoryViewProps
       })}
     </div>
   );
+}
+
+function TurnSummaryBar({story, stats, steps, showThinking, setShowThinking}) {
+  const tokens = getTotalTokens(stats);
+  const tokenBreakdown = [['input', stats?.inputTokens], ['output', stats?.outputTokens], ['cached input', stats?.cachedInputTokens]]
+    .filter(([, count]) => typeof count === 'number')
+    .map(([label, count]) => `${label}: ${prettyNumber(count)}`)
+    .join(', ');
+  return (
+      <div className="d-flex flex-wrap column-gap-3 small border-top border-bottom py-2 mb-2">
+        <span>{durationString(story.totalMs)} total</span>
+        <span>{story.toolCalls} tool call{story.toolCalls === 1 ? '' : 's'}</span>
+        <span className={story.errors ? 'text-danger' : undefined}>{story.errors} error{story.errors === 1 ? '' : 's'}</span>
+        <span>thinking {durationString(story.thinkingMs)}</span>
+        <span>tools {durationString(story.toolMs)}</span>
+        <span title="Time not covered by any thinking or tool span, e.g. waiting for the model">other {durationString(story.otherMs)}</span>
+        {typeof tokens === 'number' && <span title={tokenBreakdown}>{prettyNumber(tokens)} tokens</span>}
+        {typeof stats?.cost === 'number' && <span>{formatCost(stats.cost)}</span>}
+        {steps.some(step => step.kind === 'thinking') && (
+          <Label check className="ms-auto mb-0">
+            <Input type="checkbox" className="me-1" checked={showThinking} onChange={e => setShowThinking(e.target.checked)} />
+            Show thinking
+          </Label>
+        )}
+      </div>);
 }
 
 function StepRow({ step, isOpen, onToggle, onSelectSpan }:
