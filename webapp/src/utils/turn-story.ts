@@ -55,6 +55,9 @@ function parseJson(value: unknown): any {
   }
 }
 
+/** Content types with readable text. input_text and output_text are from the OpenAI Responses API. */
+const TEXT_TYPES = ['text', 'message', 'input_text', 'output_text'];
+
 /** The readable text in an input or output value: plain text, chat messages, or common LLM response formats. */
 export function messageText(value: unknown, role: 'user' | 'assistant' = 'assistant', depth = 0): string {
   const v = parseJson(value);
@@ -63,15 +66,20 @@ export function messageText(value: unknown, role: 'user' | 'assistant' = 'assist
   const next = (x: unknown) => messageText(x, role, depth + 1);
   if (Array.isArray(v)) {
     // A list of chat messages: the last one from this role
-    if (v.some(item => item?.role)) return next(v.filter(item => item?.role === role).pop());
+    if (v.some(item => item?.role)) {
+      const texts = v.filter(item => item?.role === role).map(next);
+      // Tool results can be sent as user messages, so for the user take the last one with text
+      return (role === 'user' ? texts.filter(Boolean).pop() : texts.pop()) ?? '';
+    }
     // A list of content parts
     return v.map(next).filter(Boolean).join('\n');
   }
   // Content parts which are not text, e.g. tool use or reasoning
-  if (v.type && v.type !== 'text' && v.type !== 'message') return '';
+  if (v.type && !TEXT_TYPES.includes(v.type)) return '';
   if (v.choices?.[0]?.message) return next(v.choices[0].message);
   for (const key of ['messages', 'content', 'parts', 'message', 'text', 'response', 'output']) {
-    if (v[key] !== undefined && v[key] !== null) return next(v[key]);
+    const text = next(v[key]);
+    if (text) return text;
   }
   return '';
 }
@@ -215,11 +223,11 @@ export function getTurnStory(turn: SpanTree): TurnStory {
 
 /** Preview text for a row in the span tree. */
 export function getSpanSummary(node: SpanTree): string {
-  const attrs = node.span.attributes;
+  const attrs: any = node.span.attributes ?? {};
   // output message?
   const own = messageText(getSpanOutput(attrs));
   if (own) return own;
-  if (attrs?.output) return JSON.stringify(attrs.output);
+  if (attrs.output) return JSON.stringify(attrs.output);
   if (hasTurnStory(node)) {
     // An agent turn: only its final answer will do. A tool result here would mislead.
     const finalMessage = findFinalMessage(getTurnSteps(node));
@@ -229,16 +237,13 @@ export function getSpanSummary(node: SpanTree): string {
     const summary = getSpanSummary(child);
     if (summary) return summary;
   }
-  // input description e.g. tool.call sometimes sets this
-  const input = getSpanInput(attrs);
-  if (input) {
-    if (input.description) return input.description;
-  }
-  // HACK
+  // What a tool was asked to do
+  const args = parseJson(getSpanInput(attrs) ?? attrs['gen_ai.tool.call.arguments']);
+  if (args?.description && typeof args.description === 'string') return args.description;
   if (attrs[GEN_AI_TOOL_NAME]) {
-    const path = input?.file_path;
-    return space(attrs[GEN_AI_TOOL_NAME], path?.length > 30? "..."+path.substring(path.length-30,path.length) : path);
+    const path = args?.file_path;
+    const about = typeof path !== 'string' ? describeArgs(args) : path.length > 30 ? `...${path.slice(-30)}` : path;
+    return space(attrs[GEN_AI_TOOL_NAME], about);
   }
   return '';
 }
-

@@ -54,6 +54,21 @@ describe('getSpanSummary', () => {
 		expect(getSpanSummary(makeTurn(call(9500, 'c2')))).toBe('');
 	});
 
+	it('previews what a tool was asked to do', () => {
+		const tool = (attributes: Record<string, any>) => getSpanSummary(node(0, 1, { 'gen_ai.tool.name': 'Bash', ...attributes }));
+		expect(tool({ input: { command: 'ls' } })).toBe('Bash ls');
+		expect(tool({ 'gen_ai.tool.call.arguments': '{"file_path":"/a/b"}' })).toBe('Bash /a/b');
+		expect(tool({ input: { description: 'List files', command: 'ls' } })).toBe('List files');
+	});
+
+	it('copes with odd spans', () => {
+		expect(getSpanSummary(node(0, 1, undefined as any))).toBe('');
+		for (const input of [{ description: { a: 1 } }, { file_path: Array(40).fill('a') }, { description: 7 }, 'text', null]) {
+			expect(typeof getSpanSummary(node(0, 1, { 'gen_ai.tool.name': 'X', input }))).toBe('string');
+			expect(typeof getSpanSummary(node(0, 1, { input }))).toBe('string');
+		}
+	});
+
 	it('previews thinking', () => {
 		expect(getSpanSummary(thought(0, 1, 'Hmm'))).toBe('Hmm');
 	});
@@ -69,5 +84,19 @@ describe('messageText', () => {
 	it('reads OTel message parts and OpenAI responses', () => {
 		expect(messageText([{ role: 'assistant', parts: [{ type: 'text', content: 'hi' }] }])).toBe('hi');
 		expect(messageText({ choices: [{ message: { role: 'assistant', content: 'yo' } }] })).toBe('yo');
+	});
+
+	it('reads the OpenAI Responses format', () => {
+		const message = (role: string, type: string, text: string) => ({ type: 'message', role, content: [{ type, text }] });
+		expect(messageText({ text: { format: { type: 'text' } }, output: [{ type: 'reasoning' }, message('assistant', 'output_text', 'hello')] })).toBe('hello');
+		expect(messageText([message('user', 'input_text', 'why?')], 'user')).toBe('why?');
+	});
+
+	it('gives the question, even if a tool result follows as a user message', () => {
+		expect(messageText([
+			{ role: 'user', content: 'Why?' },
+			{ role: 'assistant', content: 'Let me look' },
+			{ role: 'user', content: [{ type: 'tool_result', content: 'data' }] },
+		], 'user')).toBe('Why?');
 	});
 });

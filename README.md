@@ -7,7 +7,6 @@ See the repositories:
 
 - Javascript / Typescript: https://github.com/winterwell/aiqa-client-js
 - Python: https://github.com/winterwell/aiqa-client-python
-- Go: https://github.com/winterwell/aiqa-client-go
 - Java: https://github.com/winterwell/aiqa-client-java
 
 ## Architecture Overview

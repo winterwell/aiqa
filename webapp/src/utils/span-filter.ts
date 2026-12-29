@@ -26,7 +26,6 @@ function hasText(value: unknown, textLower: string): boolean {
 
 /**
  * The tree nodes to show: spans which match, plus their ancestors. Returns null if there is no filter, so everything shows.
- * This gives nodes rather than span IDs, because a virtual root has the same ID as a real span.
  */
 export function findVisibleNodes(tree: SpanTree, { text, field, errors, feedback }: Omit<SpanFilter, 'sort'>): Set<SpanTree> | null {
   const textLower = text.trim().toLowerCase();

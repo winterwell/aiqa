@@ -2,7 +2,7 @@ import React from 'react';
 import { Row, Col, Nav, NavItem, NavLink } from 'reactstrap';
 import { Span } from '../common/types';
 import { getSpanId } from '../common/types/Span.js';
-import { getDurationMs, durationString, SpanTree } from '../utils/span-utils';
+import { getDurationMs, durationString, isVirtualSpan, SpanTree } from '../utils/span-utils';
 import { sortNodes, SpanFilter } from '../utils/span-filter';
 import SpanFilterBar from './SpanFilterBar';
 import ExpandCollapseControl from './generic/ExpandCollapseControl';
@@ -143,7 +143,7 @@ function SpanTreeItem({ node, treeState, config }: { node: SpanTree; treeState: 
 );
 }
 
-/** The tree node holding this span. By object, as a virtual root has the same ID as a real span. */
+/** The tree node holding this span */
 function findNode(tree: SpanTree, span: Span): SpanTree | null {
   if (tree.span === span) return tree;
   for (const child of tree.children) {
@@ -158,7 +158,8 @@ function RightPanel({ node, onSelectSpan, children }:
   { node: SpanTree | null; onSelectSpan: (spanId: string) => void; children: React.ReactNode }) {
   /** The span the user chose the Span tab for, so that other turns still open on the Turn tab */
   const [spanTabFor, setSpanTabFor] = React.useState<SpanTree['span'] | null>(null);
-  const isTurn = React.useMemo(() => !!node && hasTurnStory(node), [node]);
+  // A stand-in root can group several turns, which do not make one story. But for a trace in progress it stands for the turn.
+  const isTurn = React.useMemo(() => !!node && (!isVirtualSpan(node.span) || !!node.span.parent) && hasTurnStory(node), [node]);
   if (!node || !isTurn) return <>{children}</>;
   const showTurn = spanTabFor !== node.span;
   return (
@@ -226,7 +227,7 @@ export default function TraceDetailsContent({
       <Row>
         <Col md={4} style={{ minWidth: 0, maxHeight: '100vh', overflowY: 'auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem' }}>
-            <h3>Span Tree ({spanTree?.span?.stats?.descendants + 1} spans)</h3>
+            <h3>Span Tree ({traceSpans.length} spans)</h3>
             <div><button className="btn btn-outline-secondary btn-xs" 
             onClick={handleExpandCollapseAll}
             disabled={expandableSpanIds.length === 0}
@@ -256,7 +257,9 @@ export default function TraceDetailsContent({
             onSelectSpan={treeState.onSelectSpan}
           >
             <h3>Span Details: {selectedSpan?.name || treeState.selectedSpanId}</h3>
-            {selectedSpan ? (
+            {selectedSpan && isVirtualSpan(selectedSpan) ? (
+              <div>This groups spans which have no shared root span. Select a span below it to view details.</div>
+            ) : selectedSpan ? (
               <SpanDetails span={selectedSpan} traceSpans={traceSpans} organisationId={organisationId} datasets={datasets} />
             ) : (
               <div>Select a span to view details</div>

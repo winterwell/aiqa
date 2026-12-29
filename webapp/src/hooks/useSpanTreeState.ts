@@ -36,6 +36,9 @@ export function useSpanTreeState(spanTree: SpanTree | null, initialSpanId?: stri
       
       if (rootChanged) {
         setExpandedSpanIds(new Set([rootSpanId, ...(initialSpanId ? findSpanPath(spanTree, initialSpanId) : [])]));
+        // A stand-in root goes away once the real root arrives, so move the selection on to that
+        const prevRootSpanId = prevRootSpanIdRef.current;
+        setSelectedSpanId(prev => prev && prev === prevRootSpanId && !findSpanPath(spanTree, prev).length ? rootSpanId : prev);
         prevRootSpanIdRef.current = rootSpanId;
       }
     } else {

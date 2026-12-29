@@ -93,7 +93,6 @@ All endpoints use Gmail-style search syntax via `SearchQuery` for filtering.
 
 - **JavaScript/TypeScript:** https://github.com/winterwell/aiqa-client-js
 - **Python:** https://github.com/winterwell/aiqa-client-python  
-- **Go:** https://github.com/winterwell/aiqa-client-go
 - **Java:** https://github.com/winterwell/aiqa-client-java
 
 ## Deployment

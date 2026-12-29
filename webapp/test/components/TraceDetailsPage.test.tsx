@@ -62,6 +62,29 @@ it('shows a trace whose root span has not arrived, then picks up the root', asyn
   expect(vi.mocked(searchSpans).mock.calls.length).toBe(calls); // stops looking once the root is there
 });
 
+it('shows a running agent turn without passing off its first message as a span or total', async () => {
+  const now = Date.now();
+  const says = (content: string) => ({ 'gen_ai.output.messages': JSON.stringify([{ role: 'assistant', content }]) });
+  await openPage([
+    { ...span('a', 'root'), start: now - 9000, end: now - 9000, attributes: says('First message') },
+    { ...span('tool', 'root'), start: now - 4000, end: now - 4000, attributes: { 'gen_ai.tool.name': 'Read' } },
+  ]);
+  const panel = () => document.querySelector('.col-md-8')!.textContent!;
+  expect(panel()).toContain('No final answer');
+  expect(panel()).toContain('5.00s total');
+
+  // The first span can be selected. It used to share its ID with the stand-in root.
+  await act(async () => [...document.querySelectorAll<HTMLElement>('.col-md-4 div')].filter(d => d.textContent === 'name-a').pop()!.click());
+  expect(panel()).toContain('Span ID: a');
+});
+
+it('moves the selection to the real root when it arrives', async () => {
+  await openPage([span('a', 'root'), span('b', 'root')]);
+  stored = [...stored, span('root')];
+  await wait(11_000);
+  expect(document.querySelector('.col-md-8')!.textContent).toContain('Span ID: root');
+});
+
 it('says so if there are no spans', async () => {
   await openPage([]);
   expect(document.body.textContent).toContain('No spans found');

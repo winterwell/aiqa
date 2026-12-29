@@ -50,15 +50,6 @@ const CodeSetupPage: React.FC = () => {
                 </NavItem>
 				<NavItem>
                   <NavLink
-                    className={activeTab === 'golang' ? 'active' : ''}
-                    onClick={() => setActiveTab('golang')}
-                    style={{ cursor: 'pointer' }}
-                  >
-                    Golang
-                  </NavLink>
-                </NavItem>
-				<NavItem>
-                  <NavLink
                     className={activeTab === 'api' ? 'active' : ''}
                     onClick={() => setActiveTab('api')}
                     style={{ cursor: 'pointer' }}
@@ -85,9 +76,6 @@ const CodeSetupPage: React.FC = () => {
                 <TabPane tabId="javascript">
 				<JavaScriptCodeSetupPane apiKey={apiKey} />
                 </TabPane>
-				<TabPane tabId="golang">
-				<GolangCodeSetupPane apiKey={apiKey} />
-				</TabPane>
 				<TabPane tabId="api">
 				<APICodeSetupPane apiKey={apiKey} />
 				</TabPane>
@@ -164,45 +152,6 @@ await submitFeedback(traceId, { thumbsUp: false, comment: 'Wrong answer', rootSp
     </div>
   );
 }
-function GolangCodeSetupPane({ apiKey }: { apiKey?: ApiKey }) {
-  return (
-    <div>
-      <h5>Install the client-go library</h5>
-      <p><code>go get github.com/winterwell/aiqa-client-go</code></p>
-      <HowToSetYourEnv />
-      <h5>Initialize tracing and wrap functions with <code>WithTracing</code></h5>
-      <pre><code>{`import (
-    "context"
-    "time"
-    "github.com/winterwell/aiqa-client-go"
-)
-
-func main() {
-    // Initialize tracing
-    err := aiqa.InitTracing("", "")
-    if err != nil {
-        panic(err)
-    }
-    defer func() {
-        ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-        defer cancel()
-        aiqa.ShutdownTracing(ctx)
-    }()
-
-    // Wrap a function with tracing
-    multiply := func(x, y int) int {
-        return x * y
-    }
-    tracedMultiply := aiqa.WithTracing(multiply).(func(int, int) int)
-    
-    result := tracedMultiply(5, 3)
-}`}</code></pre>
-      <h5>That's it!</h5>
-      <p>For setting extra attributes and other features - please see <code>tracing.go</code> in the client-go library.</p>
-    </div>
-  );
-}
-
 function APICodeSetupPane({ apiKey }: { apiKey?: ApiKey }) {
   return (
     <div>

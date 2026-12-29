@@ -262,6 +262,47 @@ export interface SpanTree {
   children: SpanTree[];
 }
 
+const VIRTUAL_ID_PREFIX = 'virtual-';
+
+/** True for a stand-in made by makeVirtualRoot, i.e. not a real span in the database */
+export function isVirtualSpan(span: Span): boolean {
+  return !!getSpanId(span)?.startsWith(VIRTUAL_ID_PREFIX);
+}
+
+/**
+ * Group trees which have no shared root span. The stand-in root has the times and totals of the spans below it.
+ * It has no content, as a copy of one span's input and output would be misleading.
+ * @param id What the group is for, e.g. the trace ID. Keep this stable, so the selection survives a reload.
+ * @param parent Set if the real root is still to come
+ */
+export function makeVirtualRoot(id: string, name: string, children: SpanTree[], parent?: string): SpanTree {
+  let start = Infinity;
+  let end = -Infinity;
+  const visit = ({ span, children: nodes }: SpanTree) => {
+    start = Math.min(start, span.start);
+    end = Math.max(end, span.end ?? span.start);
+    nodes.forEach(visit);
+  };
+  children.forEach(visit);
+  const sum = (get: (span: Span) => number | undefined) => {
+    const values = children.map(child => get(child.span)).filter((n): n is number => typeof n === 'number');
+    return values.length ? values.reduce((a, b) => a + b, 0) : undefined;
+  };
+  const { trace, organisation } = children[0].span;
+  const span = {
+    id: VIRTUAL_ID_PREFIX + id, name, trace, organisation, parent, start, end, attributes: {},
+    stats: {
+      inputTokens: sum(s => s.stats?.inputTokens),
+      outputTokens: sum(s => s.stats?.outputTokens),
+      cachedInputTokens: sum(s => s.stats?.cachedInputTokens),
+      totalTokens: sum(s => getTotalTokens(s.stats)),
+      cost: sum(s => s.stats?.cost),
+      duration: end - start,
+    },
+  } as unknown as Span;
+  return { span, children };
+}
+
 /** Span IDs from the tree root down to spanId (inclusive), or [] if it is not in the tree. */
 export function findSpanPath(tree: SpanTree, spanId: string): string[] {
   const id = getSpanId(tree.span);

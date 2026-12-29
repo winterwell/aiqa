@@ -5,7 +5,7 @@ import { Alert, Row, Col } from 'reactstrap';
 import { listDatasets, getExperiment } from '../api';
 import { Span } from '../common/types';
 import { getSpanId, getTraceId, getParentSpanId, getTotalTokens } from '../common/types/Span.js';
-import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, findRootSpans, isRootSpan, getDisplayError } from '../utils/span-utils';
+import { getDurationMs, getDurationUnits, prettyNumber, durationString, getStartTime, findRootSpans, isRootSpan, getDisplayError, makeVirtualRoot } from '../utils/span-utils';
 import { getSpanInput, getSpanOutput } from '../common/span-content';
 import { useToast } from '../utils/toast';
 import LoadingSpinner from '../components/generic/LoadingSpinner';
@@ -39,9 +39,6 @@ const convertToText = (value: any): string | null => {
 	return typeof value === 'string' ? value : JSON.stringify(value, null, 2);
 };
 
-function collectSpansFromTree(spanTree: SpanTree): Span[] {
-	return [spanTree.span, ...spanTree.children.flatMap(child => collectSpansFromTree(child))];
-}
 
 
 function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: string[]): SpanTree | null {
@@ -59,38 +56,17 @@ function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: st
 				}
 			});
 			
-			// Create a virtual root for the conversation
-			const virtualRoot: Span = {
-				...spans[0],
-				name: `Conversation (${traceIds.length} traces)`,
-			} as Span;
-			
 			const children: SpanTree[] = [];
 			traceMap.forEach((traceSpans, traceId) => {
-				const roots = findRootSpans(traceSpans);
-				if (roots.length > 0) {
-					// For each trace, create a virtual root if multiple roots, or use the single root
-					if (roots.length === 1) {
-						const tree = organiseSpansIntoTree(traceSpans, roots[0]);
-						if (tree) children.push(tree);
-					} else {
-						const traceVirtualRoot: Span = {
-							...roots[0],
-							name: `Trace ${traceId.substring(0, 8)}... (${roots.length} roots)`,
-						} as Span;
-						const traceTree: SpanTree = {
-							span: traceVirtualRoot,
-							children: roots.map(root => organiseSpansIntoTree(traceSpans, root)).filter((child): child is SpanTree => child !== null),
-						};
-						children.push(traceTree);
-					}
+				const trees = findRootSpans(traceSpans).map(root => organiseSpansIntoTree(traceSpans, root)!);
+				if (trees.length === 1) {
+					children.push(trees[0]);
+				} else if (trees.length > 1) {
+					children.push(makeVirtualRoot(traceId, `Trace ${traceId.substring(0, 8)}... (${trees.length} roots)`, trees));
 				}
 			});
-			
-			return {
-				span: virtualRoot,
-				children,
-			};
+			if (!children.length) return null;
+			return makeVirtualRoot('conversation', `Conversation (${traceIds.length} traces)`, children);
 		}
 		
 		// Single trace or no trace grouping
@@ -98,20 +74,14 @@ function organiseSpansIntoTree(spans: Span[], parent: Span | null, traceIds?: st
 		if ( ! roots.length) {
 			return null;
 		}
-		// If there's only one root, return its tree
-		if (roots.length === 1) {
-			return organiseSpansIntoTree(spans, roots[0]);
+		const trees = roots.map(root => organiseSpansIntoTree(spans, root)!);
+		if (trees.length === 1) {
+			return trees[0];
 		}
 		// If there are multiple roots, create a virtual root with all roots as children
-		const virtualRoot: Span = {
-			...roots[0],
-			name: isRootSpan(roots[0]) ? 'Multiple Root Spans' : 'Trace in progress',
-		} as Span;
-		const tree: SpanTree = {
-			span: virtualRoot,
-			children: roots.map(root => organiseSpansIntoTree(spans, root)).filter((child): child is SpanTree => child !== null),
-		};
-		return tree;
+		const inProgress = !isRootSpan(roots[0]);
+		return makeVirtualRoot(getTraceId(roots[0]) ?? '', inProgress ? 'Trace in progress' : 'Multiple Root Spans', trees,
+			inProgress ? getParentSpanId(roots[0])! : undefined);
 	}
 	
 	const parentId = getSpanId(parent);
