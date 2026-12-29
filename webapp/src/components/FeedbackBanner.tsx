@@ -23,6 +23,7 @@ export default function FeedbackBanner({ rootSpan, onSelectSpan }: FeedbackBanne
   const queryClient = useQueryClient();
   const feedback = rootSpan.feedback!;
   const type = getFeedbackType(feedback)!;
+  const FeedbackIcon = FEEDBACK_ICONS[type];
   const reviewed = isReviewed(rootSpan);
 
   const reviewMutation = useMutation({
@@ -41,7 +42,7 @@ export default function FeedbackBanner({ rootSpan, onSelectSpan }: FeedbackBanne
 
   return (
     <Alert color={ALERT_COLORS[type]} className="d-flex align-items-center gap-3 py-2">
-      <span className="flex-grow-1">{FEEDBACK_ICONS[type]} {feedback.explanation || `Feedback: ${type}`}</span>
+      <span className="flex-grow-1"><FeedbackIcon alt={type} /> {feedback.explanation || `Feedback: ${type}`}</span>
       {feedback.span && <Button size="sm" outline onClick={() => onSelectSpan(feedback.span)}>Show feedback</Button>}
       <Button size="sm" outline={!reviewed} onClick={() => reviewMutation.mutate()} disabled={reviewMutation.isPending}>
         {reviewed ? '✓ Reviewed' : 'Mark reviewed'}

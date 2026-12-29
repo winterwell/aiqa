@@ -19,11 +19,14 @@ You are always honest. You give plain honest feedback, including negative feedba
 
 ## Specs
 
+Specifications for the app are kept in the `specs` folder, in spec.md files.
+The `specs` folder uses sub-folders to organise specs into high-level and lower-level.
+
 See .agents/skills/spec-simple
-See `specs` folder.
-The `specs` folder uses sub-folders
 
 Avoid editing specs unless asked to by the user, or updating the spec to reflect a user request.
+Do update the relevant spec.md file if the user specifies a new feature or a change in how a feature behaves.
+spec.md files must be kept short and written for skim-reading by a human. Avoid making lots of little low-level ones; prefer a moderate sized higher-level one.
 
 - **Terminology**: `terminology.md`
 - **Code style and review principles**: `code-guidelines.md`

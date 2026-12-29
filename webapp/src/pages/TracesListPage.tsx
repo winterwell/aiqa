@@ -12,7 +12,7 @@ import TracesListDashboard from '../components/TracesListDashboard';
 import { getStartTime, getDurationMs, durationString, formatCost, prettyNumber } from '../utils/span-utils';
 import Page from '../components/generic/Page';
 import { updateSpan } from '../api';
-import { TrashIcon } from '@phosphor-icons/react';
+import { ChatTextIcon, TrashIcon } from '@phosphor-icons/react';
 import { FEEDBACK_ICONS, TO_REVIEW_QUERY } from '../utils/feedback-review';
 import ConfirmDialog from '../components/generic/ConfirmDialog';
 import LinkId from '../components/LinkId';
@@ -395,27 +395,6 @@ const TracesListPage: React.FC = () => {
         header: () => (
           <span>
             Feedback
-            {/* {' '}
-            <span
-              className={`small ${feedbackInSearch === null ? 'fw-bold' : 'text-muted'}`}
-              style={{ cursor: 'pointer' }}
-              onClick={() => setSearchWithFeedback(null)}
-              title="Show all"
-            >All</span>
-            {' · '}
-            <span
-              className={`small ${feedbackInSearch === 'positive' ? 'fw-bold text-success' : 'text-muted'}`}
-              style={{ cursor: 'pointer' }}
-              onClick={() => setSearchWithFeedback(feedbackInSearch === 'positive' ? null : 'positive')}
-              title={feedbackInSearch === 'positive' ? 'Clear filter' : 'Filter: thumbs up only'}
-            >👍</span>
-            {' · '}
-            <span
-              className={`small ${feedbackInSearch === 'negative' ? 'fw-bold text-danger' : 'text-muted'}`}
-              style={{ cursor: 'pointer' }}
-              onClick={() => setSearchWithFeedback(feedbackInSearch === 'negative' ? null : 'negative')}
-              title={feedbackInSearch === 'negative' ? 'Clear filter' : 'Filter: thumbs down only'}
-            >👎</span> */}
           </span>
         ),
         accessorFn: (row) => {
@@ -436,15 +415,16 @@ const TracesListPage: React.FC = () => {
           if (!feedback) {
             return <span className="text-muted">—</span>;
           }
+          const FeedbackIcon = FEEDBACK_ICONS[feedback.type];
           return (
             <span>
-              {feedback.type === 'neutral' ? <span className="text-muted">{FEEDBACK_ICONS.neutral}</span> : (
+              {feedback.type === 'neutral' ? <span className="text-muted"><FeedbackIcon alt="Neutral" /></span> : (
                 <span
                   className={feedback.type === 'positive' ? 'text-success' : 'text-danger'}
                   style={{ cursor: 'pointer' }}
                   onClick={(e) => { e.stopPropagation(); setSearchWithFeedback(feedbackInSearch === feedback.type ? null : feedback.type as 'positive' | 'negative'); }}
                   title={`${feedbackInSearch === feedback.type ? 'Clear filter' : 'Filter'}: thumbs ${feedback.type === 'positive' ? 'up' : 'down'}`}
-                >{FEEDBACK_ICONS[feedback.type]}</span>
+                ><FeedbackIcon /></span>
               )}
               {feedback.comment && (
                 <Link
@@ -452,8 +432,7 @@ const TracesListPage: React.FC = () => {
                   to={`/organisation/${organisationId}/traces/${traceId}/${row.original.feedback?.span ?? ''}`}
                   onClick={(e) => e.stopPropagation()}
                   title={feedback.comment}
-                >
-                  💬
+                ><ChatTextIcon />
                 </Link>
               )}
             </span>
@@ -672,12 +651,12 @@ const TracesListPage: React.FC = () => {
           <ButtonGroup size="sm" className="mb-3">
             <Button outline={!!searchQuery} color="primary" onClick={() => setSearch('')}>All</Button>
             <Button outline={!isReviewQueue} color="primary" onClick={() => setSearch(TO_REVIEW_QUERY)}
-              title={`Traces with ${FEEDBACK_ICONS.positive} or ${FEEDBACK_ICONS.negative} feedback, which are not marked as reviewed`}>To review</Button>
+              title="Traces with positive or negative feedback, which are not marked as reviewed">To review</Button>
           </ButtonGroup>
           <TableUsingAPI
             loadData={loadData}
             onDataLoaded={handleDataLoaded}
-            emptyMessage={isReviewQueue ? `Nothing to review. Traces with ${FEEDBACK_ICONS.positive} or ${FEEDBACK_ICONS.negative} feedback are listed here until you mark them as reviewed.` : undefined}
+            emptyMessage={isReviewQueue ? 'Nothing to review. Traces with positive or negative feedback are listed here until you mark them as reviewed.' : undefined}
             showSearch={false}
             refetchInterval={30000} // 30 seconds
             columns={columns}

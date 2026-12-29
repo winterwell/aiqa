@@ -25,7 +25,7 @@ export const TimeseriesTooltip: React.FC<TimeseriesTooltipProps> = ({ active, pa
       {data.cost > 0 && <p className="mb-1"><strong>Cost:</strong> ${data.cost.toFixed(4)}</p>}
       {data.feedback !== 0 && (
         <p className="mb-0">
-          <strong>Feedback:</strong> {data.feedback === 1 ? FEEDBACK_ICONS.positive : FEEDBACK_ICONS.negative}
+          <strong>Feedback:</strong> {data.feedback === 1 ? <FEEDBACK_ICONS.positive alt="Positive" /> : <FEEDBACK_ICONS.negative alt="Negative" />}
         </p>
       )}
     </div>

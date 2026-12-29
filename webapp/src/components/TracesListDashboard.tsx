@@ -74,8 +74,8 @@ const TracesListDashboard: React.FC<TracesListDashboardProps> = ({ spans, feedba
           label="Feedback" 
           value={
             <div>
-              <div className="text-success">{FEEDBACK_ICONS.positive} {prettyNumber(metrics.positiveFeedback)}</div>
-              <div className="text-danger mt-1">{FEEDBACK_ICONS.negative} {prettyNumber(metrics.negativeFeedback)}</div>
+              <div className="text-success"><FEEDBACK_ICONS.positive alt="Positive" /> {prettyNumber(metrics.positiveFeedback)}</div>
+              <div className="text-danger mt-1"><FEEDBACK_ICONS.negative alt="Negative" /> {prettyNumber(metrics.negativeFeedback)}</div>
               <div className="mt-1">Total: {prettyNumber(metrics.positiveFeedback + metrics.negativeFeedback)}</div>
             </div>
           } 
